@@ -14,6 +14,7 @@ jobs:
   deploy:
     name: Build Assets & Deploy to cPanel
     runs-on: ubuntu-latest
+    timeout-minutes: 20
 
     steps:
       - name: Checkout repository
@@ -56,6 +57,29 @@ jobs:
             echo "::error::Cannot resolve CPANEL_FTP_SERVER hostname (ENOTFOUND). Check GitHub Secret CPANEL_FTP_SERVER: use your cPanel Shared IP Address or hosting server hostname (do not use ftp.kaldisbunnaet.com or a Cloudflare-proxied domain)."
             exit 1
           fi
+
+          # Fast TCP connectivity check before running FTPS deploy
+          if ! timeout 8 bash -c "cat < /dev/null > /dev/tcp/${FTP_SERVER}/${FTP_PORT}" 2>/dev/null; then
+            echo "::error::Cannot reach FTP port ${FTP_PORT} on CPANEL_FTP_SERVER (connection timed out or refused). Ensure CPANEL_FTP_SERVER is the direct cPanel server IP/hostname (not Cloudflare-proxied) and port ${FTP_PORT} is open."
+            exit 1
+          fi
+
+          # Verify FTP/FTPS login and passive listing works (check curl exit code, since an empty folder returns empty output)
+          FTP_ERR=$(mktemp)
+          if TEST_LIST=$(curl -sS --ftp-ssl -k --list-only --connect-timeout 8 --max-time 12 \
+            --user "${FTP_USER}:${FTP_PASS}" "ftp://${FTP_SERVER}:${FTP_PORT}/" 2>"$FTP_ERR"); then
+            echo "FTPS login and passive listing succeeded."
+          elif TEST_LIST=$(curl -sS --list-only --connect-timeout 8 --max-time 12 \
+            --user "${FTP_USER}:${FTP_PASS}" "ftp://${FTP_SERVER}:${FTP_PORT}/" 2>>"$FTP_ERR"); then
+            echo "::warning::FTPS failed, but plain FTP succeeded. Consider setting repository variable CPANEL_FTP_PROTOCOL=ftp if FTPS deploy hangs."
+          else
+            echo "FTP connection/listing test output:"
+            sed -E 's#ftp://[^@]*@#ftp://***@#g' "$FTP_ERR" || true
+            rm -f "$FTP_ERR"
+            echo "::error::Connected to port ${FTP_PORT}, but FTPS/FTP login or passive directory listing failed. Check CPANEL_FTP_USERNAME, CPANEL_FTP_PASSWORD, or server firewall."
+            exit 1
+          fi
+          rm -f "$FTP_ERR"
 
           if [ -n "$CUSTOM_DIR" ]; then
             DIR="$CUSTOM_DIR"
