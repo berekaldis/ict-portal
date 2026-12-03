@@ -33,7 +33,7 @@ jobs:
           fi
           npm run build
 
-      - name: Detect cPanel FTPS target directory
+      - name: Validate FTP host & detect cPanel target directory
         id: detect
         env:
           FTP_SERVER: ${{ secrets.CPANEL_FTP_SERVER }}
@@ -42,6 +42,21 @@ jobs:
           FTP_PORT: ${{ vars.CPANEL_FTP_PORT || '21' }}
           CUSTOM_DIR: ${{ vars.CPANEL_FTP_DIR }}
         run: |
+          if [ -z "$FTP_SERVER" ] || [ -z "$FTP_USER" ] || [ -z "$FTP_PASS" ]; then
+            echo "::error::Missing required GitHub Secrets: CPANEL_FTP_SERVER, CPANEL_FTP_USERNAME, or CPANEL_FTP_PASSWORD."
+            exit 1
+          fi
+
+          if printf '%s' "$FTP_SERVER" | grep -Eiq '(^ftps?://|[[:space:]]|/|:[0-9]+$)'; then
+            echo "::error::CPANEL_FTP_SERVER must be only a hostname or IP address (no ftp://, ftps://, :port, /, or spaces). Example: your cPanel Shared IP Address."
+            exit 1
+          fi
+
+          if ! getent ahosts "$FTP_SERVER" >/dev/null 2>&1; then
+            echo "::error::Cannot resolve CPANEL_FTP_SERVER hostname (ENOTFOUND). Check GitHub Secret CPANEL_FTP_SERVER: use your cPanel Shared IP Address or hosting server hostname (do not use ftp.kaldisbunnaet.com or a Cloudflare-proxied domain)."
+            exit 1
+          fi
+
           if [ -n "$CUSTOM_DIR" ]; then
             DIR="$CUSTOM_DIR"
             case "$DIR" in
