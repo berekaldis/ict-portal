@@ -128,6 +128,11 @@ export function isRouteActive(itemHref: string, currentUrl: string): boolean {
         }
     }
 
+    // 6b. Disallow /pension from matching /pension/saved
+    if (targetPath === '/pension' && currentPath.startsWith('/pension/saved')) {
+        return false;
+    }
+
     // 7. Exact path match
     if (currentPath === targetPath) return true;
 

@@ -22,6 +22,7 @@ import {
     GraduationCap,
     HardDrive,
     KeyRound,
+    Landmark,
     LayoutDashboard,
     LayoutGrid,
     Lock,
@@ -280,6 +281,25 @@ const sections: NavSection[] = [
                 href: '/hr/settings',
                 icon: Settings2,
                 permission: 'hr.manage',
+            },
+        ],
+    },
+    // =========================================================
+    // PENSION MODULE
+    // =========================================================
+    {
+        label: 'Pension',
+        icon: Landmark,
+        items: [
+            {
+                title: 'Contribution Form',
+                href: '/pension',
+                icon: FileText,
+            },
+            {
+                title: 'Saved Data',
+                href: '/pension/saved',
+                icon: ClipboardCheck,
             },
         ],
     },

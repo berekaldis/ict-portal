@@ -45,6 +45,7 @@ class CaseSettingController extends Controller
         'company_name' => "Kaldi's Coffee ICT Portal",
         'company_phone' => '+251 11 661 6161',
         'support_email' => 'support.ict@kaldisbunna.et',
+        'pension_logo' => '',
     ];
 
     public function index(): Response
@@ -475,5 +476,50 @@ class CaseSettingController extends Controller
         }
 
         return back()->with('error', "Failed to send test message to {$chatId}. Verify the Bot Token, Chat ID, and bot group membership.");
+    }
+
+    /**
+     * Upload a custom logo for the Pension module.
+     */
+    public function uploadPensionLogo(Request $request): RedirectResponse
+    {
+        $request->validate([
+            'pension_logo' => ['required', 'file', 'mimes:png,jpg,jpeg,webp,svg', 'max:2048'],
+        ]);
+
+        $file = $request->file('pension_logo');
+        $dir = public_path('uploads/pension');
+        if (!is_dir($dir)) {
+            mkdir($dir, 0755, true);
+        }
+
+        // Remove any previous pension_logo.* files
+        foreach (glob($dir . '/pension_logo.*') ?: [] as $oldFile) {
+            @unlink($oldFile);
+        }
+
+        $ext = strtolower($file->getClientOriginalExtension() ?: 'png');
+        $filename = 'pension_logo.' . $ext;
+        $file->move($dir, $filename);
+
+        $url = '/uploads/pension/' . $filename . '?v=' . time();
+        CaseSetting::set('pension_logo', $url);
+
+        return back()->with('success', 'Pension logo uploaded successfully.');
+    }
+
+    /**
+     * Remove the custom Pension module logo.
+     */
+    public function destroyPensionLogo(): RedirectResponse
+    {
+        $dir = public_path('uploads/pension');
+        foreach (glob($dir . '/pension_logo.*') ?: [] as $oldFile) {
+            @unlink($oldFile);
+        }
+
+        CaseSetting::set('pension_logo', '');
+
+        return back()->with('success', 'Pension logo removed.');
     }
 }

@@ -17,6 +17,7 @@ use App\Http\Controllers\Hr\HrInternshipController;
 use App\Http\Controllers\Hr\HrQualificationController;
 use App\Http\Controllers\Hr\HrRecruitmentController;
 use App\Http\Controllers\Hr\HrSettingController;
+use App\Http\Controllers\Pension\PensionController;
 use App\Http\Controllers\PermissionController;
 use App\Http\Controllers\RoleController;
 use App\Http\Controllers\SurveyController;
@@ -71,6 +72,8 @@ Route::middleware('auth')->group(function () {
     Route::delete('settings/voucher-types', [CaseSettingController::class, 'destroyVoucherType'])->name('settings.voucher-types.destroy')->middleware('can:case.settings.manage');
     Route::post('settings/store-departments', [CaseSettingController::class, 'storeStoreDepartment'])->name('settings.store-departments.store')->middleware('can:case.settings.manage');
     Route::delete('settings/store-departments', [CaseSettingController::class, 'destroyStoreDepartment'])->name('settings.store-departments.destroy')->middleware('can:case.settings.manage');
+    Route::post('settings/pension-logo', [CaseSettingController::class, 'uploadPensionLogo'])->name('settings.pension-logo.upload')->middleware('can:case.settings.manage');
+    Route::delete('settings/pension-logo', [CaseSettingController::class, 'destroyPensionLogo'])->name('settings.pension-logo.destroy')->middleware('can:case.settings.manage');
 
     // System Administration - Branches Management
     Route::prefix('admin')->name('admin.')->middleware('can:view users|case.settings.manage|hr.manage')->group(function () {
@@ -195,6 +198,18 @@ Route::middleware('auth')->group(function () {
         Route::delete('/settings/{id}', [HrSettingController::class, 'destroySetting'])->name('settings.destroy')->middleware('can:hr.manage');
         Route::post('/settings/bot-token', [HrSettingController::class, 'saveBotToken'])->name('settings.bot-token')->middleware('can:hr.manage');
         Route::post('/settings/test-telegram', [HrSettingController::class, 'testTelegram'])->name('settings.test-telegram')->middleware('can:hr.manage');
+    });
+
+    // ============================================================
+    // PENSION MODULE
+    // ============================================================
+    Route::prefix('pension')->name('pension.')->group(function () {
+        Route::get('/', [PensionController::class, 'index'])->name('index');
+        Route::get('/employees', [PensionController::class, 'employees'])->name('employees');
+        Route::post('/', [PensionController::class, 'store'])->name('store');
+        Route::get('/saved', [PensionController::class, 'history'])->name('saved');
+        Route::post('/saved/bulk-delete', [PensionController::class, 'bulkDestroy'])->name('bulk-destroy');
+        Route::delete('/saved/{id}', [PensionController::class, 'destroy'])->name('destroy')->whereNumber('id');
     });
 
     // ============================================================
