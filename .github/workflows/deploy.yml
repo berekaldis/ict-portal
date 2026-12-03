@@ -1,0 +1,133 @@
+name: Auto-Deploy to cPanel (ICT Portal)
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-cpanel-ict-portal
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Build Assets & Deploy to cPanel
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install NPM dependencies & build Vite assets
+        run: |
+          if [ -f package-lock.json ]; then
+            npm ci --no-audit --no-fund
+          else
+            npm install --no-audit --no-fund
+          fi
+          npm run build
+
+      - name: Detect cPanel FTPS target directory
+        id: detect
+        env:
+          FTP_SERVER: ${{ secrets.CPANEL_FTP_SERVER }}
+          FTP_USER: ${{ secrets.CPANEL_FTP_USERNAME }}
+          FTP_PASS: ${{ secrets.CPANEL_FTP_PASSWORD }}
+          FTP_PORT: ${{ vars.CPANEL_FTP_PORT || '21' }}
+          CUSTOM_DIR: ${{ vars.CPANEL_FTP_DIR }}
+        run: |
+          if [ -n "$CUSTOM_DIR" ]; then
+            DIR="$CUSTOM_DIR"
+            case "$DIR" in
+              */) ;;
+              *) DIR="$DIR/" ;;
+            esac
+            echo "server_dir=$DIR" >> "$GITHUB_OUTPUT"
+            echo "Using configured CPANEL_FTP_DIR: $DIR"
+            exit 0
+          fi
+
+          list_dir() {
+            local path="$1"
+            local out=""
+            out=$(curl -s --ftp-ssl -k --list-only --connect-timeout 10 --max-time 15 \
+              --user "${FTP_USER}:${FTP_PASS}" "ftp://${FTP_SERVER}:${FTP_PORT}${path}" 2>/dev/null | tr -d '\r' || true)
+            if [ -z "$out" ]; then
+              out=$(curl -s --list-only --connect-timeout 10 --max-time 15 \
+                --user "${FTP_USER}:${FTP_PASS}" "ftp://${FTP_SERVER}:${FTP_PORT}${path}" 2>/dev/null | tr -d '\r' || true)
+            fi
+            echo "$out"
+          }
+
+          has_laravel_app() {
+            local path="$1"
+            local listing
+            listing=$(list_dir "$path")
+            echo "$listing" | grep -qx "artisan" && (echo "$listing" | grep -qx "vendor" || echo "$listing" | grep -qx "public")
+          }
+
+          dir_exists() {
+            local parent="$1"
+            local folder="$2"
+            local listing
+            listing=$(list_dir "$parent")
+            echo "$listing" | grep -qx "$folder"
+          }
+
+          RESOLVED=""
+          if has_laravel_app "/home/kaldisbp/ict-portal/"; then
+            RESOLVED="/home/kaldisbp/ict-portal/"
+          elif has_laravel_app "/ict-portal/"; then
+            RESOLVED="/ict-portal/"
+          elif has_laravel_app "/"; then
+            RESOLVED="./"
+          elif has_laravel_app "/public_html/ict-portal/"; then
+            RESOLVED="/public_html/ict-portal/"
+          elif dir_exists "/" "ict-portal"; then
+            RESOLVED="/ict-portal/"
+          elif dir_exists "/home/kaldisbp/" "ict-portal"; then
+            RESOLVED="/home/kaldisbp/ict-portal/"
+          else
+            RESOLVED="./"
+          fi
+
+          echo "server_dir=$RESOLVED" >> "$GITHUB_OUTPUT"
+          echo "Detected FTP server-dir: $RESOLVED"
+
+      - name: Deploy files to cPanel via FTPS
+        uses: SamKirkland/FTP-Deploy-Action@v4.3.5
+        with:
+          server: ${{ secrets.CPANEL_FTP_SERVER }}
+          username: ${{ secrets.CPANEL_FTP_USERNAME }}
+          password: ${{ secrets.CPANEL_FTP_PASSWORD }}
+          protocol: ${{ vars.CPANEL_FTP_PROTOCOL || 'ftps' }}
+          port: ${{ vars.CPANEL_FTP_PORT || 21 }}
+          security: loose
+          server-dir: ${{ steps.detect.outputs.server_dir }}
+          timeout: 60000
+          exclude: |
+            **/.git*
+            **/.git*/**
+            .github/**
+            node_modules/**
+            vendor/**
+            storage/**
+            bootstrap/cache/*.php
+            public/storage
+            public/storage/**
+            public/hot
+            well-known/**
+            .well-known/**
+            .env
+            .env.*
+            *.zip
+            *.log
+            *.sqlite
+            analyze_cs_data.php
+            .phpunit.result.cache
