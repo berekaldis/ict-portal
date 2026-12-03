@@ -16,6 +16,7 @@ import {
     EyeOff,
     FileEdit,
     Headphones,
+    Image as ImageIcon,
     Layers,
     Mail,
     Phone,
@@ -228,6 +229,27 @@ export default function SettingsPage({
         company_phone: settings.company_phone || '+251 11 661 6161',
         support_email: settings.support_email || 'support.ict@kaldisbunna.et',
     });
+
+    const [pensionLogoFile, setPensionLogoFile] = useState<File | null>(null);
+    const [uploadingLogo, setUploadingLogo] = useState(false);
+
+    const handleUploadPensionLogo = () => {
+        if (!pensionLogoFile) return;
+        setUploadingLogo(true);
+        const formData = new FormData();
+        formData.append('pension_logo', pensionLogoFile);
+        router.post('/settings/pension-logo', formData, {
+            forceFormData: true,
+            preserveScroll: true,
+            onSuccess: () => setPensionLogoFile(null),
+            onFinish: () => setUploadingLogo(false),
+        });
+    };
+
+    const handleRemovePensionLogo = () => {
+        if (!confirm('Remove the Pension logo?')) return;
+        router.delete('/settings/pension-logo', { preserveScroll: true });
+    };
 
     const handleSaveSettings = (e: React.FormEvent) => {
         e.preventDefault();
@@ -1266,6 +1288,59 @@ export default function SettingsPage({
                                             onChange={(e) => setData('support_email', e.target.value)}
                                             className="text-xs h-9"
                                         />
+                                    </div>
+                                </div>
+                            </CardContent>
+                        </Card>
+
+                        <Card className="border-border/60 shadow-xs">
+                            <CardHeader className="py-3.5 px-5 border-b border-border/40 bg-amber-500/5">
+                                <CardTitle className="text-sm font-semibold flex items-center gap-2">
+                                    <ImageIcon className="h-4 w-4 text-amber-600" /> Pension Logo
+                                </CardTitle>
+                                <CardDescription className="text-xs">
+                                    Upload a custom logo displayed only on the Pension Contribution Form.
+                                </CardDescription>
+                            </CardHeader>
+                            <CardContent className="p-5">
+                                <div className="flex flex-col sm:flex-row sm:items-center gap-4">
+                                    <div className="flex h-20 w-28 shrink-0 items-center justify-center rounded-md border border-dashed border-border bg-muted/30 p-2">
+                                        {settings.pension_logo ? (
+                                            <img
+                                                src={settings.pension_logo}
+                                                alt="Pension Logo"
+                                                className="max-h-full max-w-full object-contain"
+                                            />
+                                        ) : (
+                                            <span className="text-[11px] text-muted-foreground">No logo</span>
+                                        )}
+                                    </div>
+
+                                    <div className="flex flex-1 flex-wrap items-center gap-2">
+                                        <Input
+                                            type="file"
+                                            accept="image/png,image/jpeg,image/webp,image/svg+xml"
+                                            onChange={(e) => setPensionLogoFile(e.target.files?.[0] ?? null)}
+                                            className="max-w-xs text-xs h-9"
+                                        />
+                                        <Button
+                                            type="button"
+                                            size="sm"
+                                            disabled={!pensionLogoFile || uploadingLogo}
+                                            onClick={handleUploadPensionLogo}
+                                        >
+                                            {uploadingLogo ? 'Uploading...' : 'Upload Logo'}
+                                        </Button>
+                                        {settings.pension_logo && (
+                                            <Button
+                                                type="button"
+                                                variant="outline"
+                                                size="sm"
+                                                onClick={handleRemovePensionLogo}
+                                            >
+                                                <Trash2 className="mr-1 h-3.5 w-3.5 text-destructive" /> Remove
+                                            </Button>
+                                        )}
                                     </div>
                                 </div>
                             </CardContent>
