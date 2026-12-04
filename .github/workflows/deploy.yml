@@ -5,6 +5,12 @@ on:
     branches:
       - main
   workflow_dispatch:
+    inputs:
+      sync_vendor:
+        description: 'Force install and upload Composer vendor/ directory'
+        required: false
+        type: boolean
+        default: false
 
 concurrency:
   group: deploy-cpanel-ict-portal
@@ -35,7 +41,7 @@ jobs:
           rm -rf public/build
           npm run build
 
-      - name: Validate FTP host & detect cPanel target directory
+      - name: Validate FTP host, detect directory & inspect server state
         id: detect
         env:
           FTP_SERVER: ${{ secrets.CPANEL_FTP_SERVER }}
@@ -50,54 +56,45 @@ jobs:
           fi
 
           if printf '%s' "$FTP_SERVER" | grep -Eiq '(^ftps?://|[[:space:]]|/|:[0-9]+$)'; then
-            echo "::error::CPANEL_FTP_SERVER must be only a hostname or IP address (no ftp://, ftps://, :port, /, or spaces). Example: your cPanel Shared IP Address."
+            echo "::error::CPANEL_FTP_SERVER must be only a hostname or IP address (no ftp://, ftps://, :port, /, or spaces)."
             exit 1
           fi
 
           if ! getent ahosts "$FTP_SERVER" >/dev/null 2>&1; then
-            echo "::error::Cannot resolve CPANEL_FTP_SERVER hostname (ENOTFOUND). Check GitHub Secret CPANEL_FTP_SERVER: use your cPanel Shared IP Address or hosting server hostname (do not use ftp.kaldisbunnaet.com or a Cloudflare-proxied domain)."
+            echo "::error::Cannot resolve CPANEL_FTP_SERVER hostname (ENOTFOUND). Use your cPanel Shared IP Address or direct server hostname."
             exit 1
           fi
 
-          # Fast TCP connectivity check before running FTPS deploy
           if ! timeout 8 bash -c "cat < /dev/null > /dev/tcp/${FTP_SERVER}/${FTP_PORT}" 2>/dev/null; then
-            echo "::error::Cannot reach FTP port ${FTP_PORT} on CPANEL_FTP_SERVER (connection timed out or refused). Ensure CPANEL_FTP_SERVER is the direct cPanel server IP/hostname (not Cloudflare-proxied) and port ${FTP_PORT} is open."
+            echo "::error::Cannot reach FTP port ${FTP_PORT} on CPANEL_FTP_SERVER (connection timed out or refused)."
             exit 1
           fi
 
-          # Verify FTP/FTPS login and passive listing works (check curl exit code, since an empty folder returns empty output)
           FTP_ERR=$(mktemp)
+          PROTO_USED="ftps"
           if TEST_LIST=$(curl -sS --ftp-ssl -k --list-only --connect-timeout 8 --max-time 12 \
             --user "${FTP_USER}:${FTP_PASS}" "ftp://${FTP_SERVER}:${FTP_PORT}/" 2>"$FTP_ERR"); then
             echo "FTPS login and passive listing succeeded."
           elif TEST_LIST=$(curl -sS --list-only --connect-timeout 8 --max-time 12 \
             --user "${FTP_USER}:${FTP_PASS}" "ftp://${FTP_SERVER}:${FTP_PORT}/" 2>>"$FTP_ERR"); then
-            echo "::warning::FTPS failed, but plain FTP succeeded. Consider setting repository variable CPANEL_FTP_PROTOCOL=ftp if FTPS deploy hangs."
+            PROTO_USED="ftp"
+            echo "::warning::FTPS failed, but plain FTP succeeded."
           else
             echo "FTP connection/listing test output:"
             sed -E 's#ftp://[^@]*@#ftp://***@#g' "$FTP_ERR" || true
             rm -f "$FTP_ERR"
-            echo "::error::Connected to port ${FTP_PORT}, but FTPS/FTP login or passive directory listing failed. Check CPANEL_FTP_USERNAME, CPANEL_FTP_PASSWORD, or server firewall."
+            echo "::error::Connected to port ${FTP_PORT}, but FTPS/FTP login or passive listing failed."
             exit 1
           fi
           rm -f "$FTP_ERR"
 
-          if [ -n "$CUSTOM_DIR" ]; then
-            DIR="$CUSTOM_DIR"
-            case "$DIR" in
-              */) ;;
-              *) DIR="$DIR/" ;;
-            esac
-            echo "server_dir=$DIR" >> "$GITHUB_OUTPUT"
-            echo "Using configured CPANEL_FTP_DIR: $DIR"
-            exit 0
-          fi
-
           list_dir() {
             local path="$1"
             local out=""
-            out=$(curl -s --ftp-ssl -k --list-only --connect-timeout 10 --max-time 15 \
-              --user "${FTP_USER}:${FTP_PASS}" "ftp://${FTP_SERVER}:${FTP_PORT}${path}" 2>/dev/null | tr -d '\r' || true)
+            if [ "$PROTO_USED" = "ftps" ]; then
+              out=$(curl -s --ftp-ssl -k --list-only --connect-timeout 10 --max-time 15 \
+                --user "${FTP_USER}:${FTP_PASS}" "ftp://${FTP_SERVER}:${FTP_PORT}${path}" 2>/dev/null | tr -d '\r' || true)
+            fi
             if [ -z "$out" ]; then
               out=$(curl -s --list-only --connect-timeout 10 --max-time 15 \
                 --user "${FTP_USER}:${FTP_PASS}" "ftp://${FTP_SERVER}:${FTP_PORT}${path}" 2>/dev/null | tr -d '\r' || true)
@@ -121,7 +118,14 @@ jobs:
           }
 
           RESOLVED=""
-          if has_laravel_app "/home/kaldisbp/ict-portal/"; then
+          if [ -n "$CUSTOM_DIR" ]; then
+            RESOLVED="$CUSTOM_DIR"
+            case "$RESOLVED" in
+              */) ;;
+              *) RESOLVED="$RESOLVED/" ;;
+            esac
+            echo "Using configured CPANEL_FTP_DIR: $RESOLVED"
+          elif has_laravel_app "/home/kaldisbp/ict-portal/"; then
             RESOLVED="/home/kaldisbp/ict-portal/"
           elif has_laravel_app "/ict-portal/"; then
             RESOLVED="/ict-portal/"
@@ -140,10 +144,39 @@ jobs:
           echo "server_dir=$RESOLVED" >> "$GITHUB_OUTPUT"
           echo "Detected FTP server-dir: $RESOLVED"
 
-          TARGET_LIST=$(list_dir "$RESOLVED")
-          if ! echo "$TARGET_LIST" | grep -qx ".env" || ! echo "$TARGET_LIST" | grep -qx "vendor"; then
-            echo "::warning::Target FTP directory '$RESOLVED' is missing .env or vendor/. Confirm your FTP account directory in cPanel matches the live app root (not an empty or wrong subdomain folder)."
+          CHECK_PATH="$RESOLVED"
+          if [ "$CHECK_PATH" = "./" ] || [ "$CHECK_PATH" = "." ]; then
+            CHECK_PATH="/"
+          elif [ "${CHECK_PATH#/}" = "$CHECK_PATH" ]; then
+            CHECK_PATH="/${CHECK_PATH}"
           fi
+
+          TARGET_LIST=$(list_dir "$CHECK_PATH")
+          VENDOR_LIST=$(list_dir "${CHECK_PATH}vendor/")
+
+          HAS_ENV="false"
+          HAS_VENDOR="false"
+          if echo "$TARGET_LIST" | grep -qx ".env"; then
+            HAS_ENV="true"
+          fi
+          if echo "$VENDOR_LIST" | grep -qx "autoload.php"; then
+            HAS_VENDOR="true"
+          fi
+
+          echo "has_env=$HAS_ENV" >> "$GITHUB_OUTPUT"
+          echo "has_vendor=$HAS_VENDOR" >> "$GITHUB_OUTPUT"
+          echo "Server state -> .env present: $HAS_ENV | vendor/autoload.php present: $HAS_VENDOR"
+
+      - name: Setup PHP (only when installing Composer vendor)
+        if: steps.detect.outputs.has_vendor != 'true' || inputs.sync_vendor == true
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          tools: composer:v2
+
+      - name: Install Composer dependencies
+        if: steps.detect.outputs.has_vendor != 'true' || inputs.sync_vendor == true
+        run: composer install --no-dev --optimize-autoloader --no-interaction --prefer-dist --ignore-platform-reqs
 
       - name: Deploy files to cPanel via FTPS
         uses: SamKirkland/FTP-Deploy-Action@v4.3.5
@@ -169,6 +202,7 @@ jobs:
             public/hot
             well-known/**
             .well-known/**
+            .htaccess
             .env
             .env.*
             *.zip
@@ -176,6 +210,72 @@ jobs:
             *.sqlite
             analyze_cs_data.php
             .phpunit.result.cache
+
+      - name: Sync missing vendor, optional .env & prepare Laravel runtime folders
+        env:
+          FTP_SERVER: ${{ secrets.CPANEL_FTP_SERVER }}
+          FTP_USER: ${{ secrets.CPANEL_FTP_USERNAME }}
+          FTP_PASS: ${{ secrets.CPANEL_FTP_PASSWORD }}
+          FTP_PORT: ${{ vars.CPANEL_FTP_PORT || '21' }}
+          FTP_PROTO: ${{ vars.CPANEL_FTP_PROTOCOL || 'ftps' }}
+          SERVER_DIR: ${{ steps.detect.outputs.server_dir }}
+          HAS_ENV: ${{ steps.detect.outputs.has_env }}
+          HAS_VENDOR: ${{ steps.detect.outputs.has_vendor }}
+          FORCE_VENDOR: ${{ inputs.sync_vendor }}
+          ENV_SECRET: ${{ secrets.CPANEL_ENV_FILE }}
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq lftp
+
+          SSL_FORCE="yes"
+          if [ "$FTP_PROTO" = "ftp" ]; then
+            SSL_FORCE="no"
+          fi
+
+          LFTP_INIT="
+          set ssl:verify-certificate no
+          set ftp:ssl-allow yes
+          set ftp:ssl-force ${SSL_FORCE}
+          set ftp:ssl-protect-data ${SSL_FORCE}
+          set net:timeout 30
+          set net:max-retries 3
+          set cmd:fail-exit no
+          cd ${SERVER_DIR}
+          mkdir -p storage/framework/sessions
+          mkdir -p storage/framework/views
+          mkdir -p storage/framework/cache/data
+          mkdir -p storage/logs
+          mkdir -p bootstrap/cache
+          rm -f bootstrap/cache/config.php bootstrap/cache/routes-v7.php bootstrap/cache/events.php
+          chmod 775 storage storage/framework storage/framework/sessions storage/framework/views storage/framework/cache storage/framework/cache/data storage/logs bootstrap/cache
+          "
+
+          if [ "$HAS_VENDOR" != "true" ] || [ "$FORCE_VENDOR" = "true" ]; then
+            echo "Uploading Composer vendor/ via parallel FTPS (lftp)..."
+            LFTP_INIT="${LFTP_INIT}
+            set cmd:fail-exit yes
+            mirror -R --parallel=8 --no-perms vendor vendor
+            "
+          fi
+
+          if [ -n "$ENV_SECRET" ]; then
+            echo "Uploading .env from CPANEL_ENV_FILE secret..."
+            printf '%s\n' "$ENV_SECRET" > .env.deploy
+            LFTP_INIT="${LFTP_INIT}
+            set cmd:fail-exit yes
+            put .env.deploy -o .env
+            "
+          fi
+
+          lftp -u "${FTP_USER},${FTP_PASS}" -p "${FTP_PORT}" "ftp://${FTP_SERVER}" <<EOF
+          ${LFTP_INIT}
+          bye
+          EOF
+          rm -f .env.deploy
+
+          if [ "$HAS_ENV" != "true" ] && [ -z "$ENV_SECRET" ]; then
+            echo "::error::.env is missing in ${SERVER_DIR}! Create /home/kaldisbp/ict-portal/.env in cPanel File Manager (copy .env.example and set APP_KEY + DB_PASSWORD) OR add GitHub Secret CPANEL_ENV_FILE."
+            exit 1
+          fi
 
       - name: Verify live site received updated build manifest
         run: |
@@ -185,6 +285,13 @@ jobs:
           echo "Local  app.tsx asset: $LOCAL_ENTRY"
           echo "Remote app.tsx asset: $REMOTE_ENTRY"
           if [ -n "$LOCAL_ENTRY" ] && [ "$LOCAL_ENTRY" != "$REMOTE_ENTRY" ]; then
-            echo "::error::FTPS upload finished, but https://ict-portal.kaldisbunnaet.com/build/manifest.json still serves old assets ($REMOTE_ENTRY instead of $LOCAL_ENTRY). Your CPANEL_FTP_USERNAME directory in cPanel or CPANEL_FTP_DIR points to a different folder than the live site Document Root."
+            echo "::error::FTPS upload finished, but https://ict-portal.kaldisbunnaet.com/build/manifest.json still serves old assets ($REMOTE_ENTRY instead of $LOCAL_ENTRY)."
+            exit 1
+          fi
+
+          HTTP_CODE=$(curl -sL -o /dev/null -w "%{http_code}" --max-time 15 "https://ict-portal.kaldisbunnaet.com/" || true)
+          echo "Live site HTTP status: $HTTP_CODE"
+          if [ "$HTTP_CODE" = "500" ] || [ "$HTTP_CODE" = "000" ]; then
+            echo "::error::Live site returned HTTP ${HTTP_CODE}. Check storage/logs/laravel.log or error_log in cPanel File Manager."
             exit 1
           fi
