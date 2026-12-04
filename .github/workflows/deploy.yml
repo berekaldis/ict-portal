@@ -140,6 +140,11 @@ jobs:
           echo "server_dir=$RESOLVED" >> "$GITHUB_OUTPUT"
           echo "Detected FTP server-dir: $RESOLVED"
 
+          TARGET_LIST=$(list_dir "$RESOLVED")
+          if ! echo "$TARGET_LIST" | grep -qx ".env" || ! echo "$TARGET_LIST" | grep -qx "vendor"; then
+            echo "::warning::Target FTP directory '$RESOLVED' is missing .env or vendor/. Confirm your FTP account directory in cPanel matches the live app root (not an empty or wrong subdomain folder)."
+          fi
+
       - name: Deploy files to cPanel via FTPS
         uses: SamKirkland/FTP-Deploy-Action@v4.3.5
         with:
@@ -171,3 +176,15 @@ jobs:
             *.sqlite
             analyze_cs_data.php
             .phpunit.result.cache
+
+      - name: Verify live site received updated build manifest
+        run: |
+          LOCAL_ENTRY=$(node -e "const m = require('./public/build/manifest.json'); console.log(m['resources/js/app.tsx']?.file || '')")
+          REMOTE_MANIFEST=$(curl -sS --max-time 15 "https://ict-portal.kaldisbunnaet.com/build/manifest.json?nocache=$(date +%s)" || true)
+          REMOTE_ENTRY=$(printf '%s' "$REMOTE_MANIFEST" | node -e "let d='';process.stdin.on('data',c=>d+=c).on('end',()=>{try{console.log(JSON.parse(d)['resources/js/app.tsx']?.file||'')}catch{}})")
+          echo "Local  app.tsx asset: $LOCAL_ENTRY"
+          echo "Remote app.tsx asset: $REMOTE_ENTRY"
+          if [ -n "$LOCAL_ENTRY" ] && [ "$LOCAL_ENTRY" != "$REMOTE_ENTRY" ]; then
+            echo "::error::FTPS upload finished, but https://ict-portal.kaldisbunnaet.com/build/manifest.json still serves old assets ($REMOTE_ENTRY instead of $LOCAL_ENTRY). Your CPANEL_FTP_USERNAME directory in cPanel or CPANEL_FTP_DIR points to a different folder than the live site Document Root."
+            exit 1
+          fi
