@@ -14,7 +14,7 @@ jobs:
   deploy:
     name: Build Assets & Deploy to cPanel
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 45
 
     steps:
       - name: Checkout repository
@@ -32,6 +32,7 @@ jobs:
           else
             npm install --no-audit --no-fund
           fi
+          rm -rf public/build
           npm run build
 
       - name: Validate FTP host & detect cPanel target directory
@@ -149,7 +150,7 @@ jobs:
           port: ${{ vars.CPANEL_FTP_PORT || 21 }}
           security: loose
           server-dir: ${{ steps.detect.outputs.server_dir }}
-          timeout: 60000
+          timeout: 120000
           exclude: |
             **/.git*
             **/.git*/**
