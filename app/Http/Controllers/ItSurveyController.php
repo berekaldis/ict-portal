@@ -637,12 +637,17 @@ class ItSurveyController extends Controller
             'notes' => 'nullable|string',
         ]);
 
+        $validated['firmware'] = $validated['firmware'] ?? '';
+
         if (!empty($validated['id'])) {
             $reg = CctvBranchRegister::findOrFail($validated['id']);
+            if (!isset($validated['branch_no'])) {
+                unset($validated['branch_no']);
+            }
             $reg->update($validated);
         } else {
             $maxNo = (int) (CctvBranchRegister::max('branch_no') ?? 0);
-            $validated['branch_no'] = $maxNo + 1;
+            $validated['branch_no'] = $validated['branch_no'] ?? ($maxNo + 1);
             CctvBranchRegister::create($validated);
         }
 

@@ -102,13 +102,46 @@ class TelegramService
     // CASE MANAGEMENT TELEGRAM ALERTS (case/case_config.php)
     // ============================================================
 
-    public static function notifyCaseCreated(array $caseData, string $actor): bool
+    public static function getCaseGroupChatId(): string
     {
-        $caseToken = self::getCaseToken();
-        $chatId = CaseSetting::get('case_telegram_group_chat_id')
+        return CaseSetting::get('case_telegram_group_chat_id')
             ?: CaseSetting::get('telegramGroupChatId')
             ?: CaseSetting::get('telegram_chat_id_admin')
             ?: env('TELEGRAM_CHAT_ID_ADMIN', '-1001502645326');
+    }
+
+    private static function buildCaseUrl(array $caseData): string
+    {
+        $numericId = $caseData['id'] ?? null;
+        if (!empty($numericId)) {
+            return 'https://ict-portal.kaldisbunnaet.com/cases/' . rawurlencode((string) $numericId);
+        }
+
+        $caseCode = trim((string) ($caseData['case_id'] ?? ''));
+        if ($caseCode !== '') {
+            return 'https://ict-portal.kaldisbunnaet.com/cases?search=' . rawurlencode($caseCode);
+        }
+
+        return 'https://ict-portal.kaldisbunnaet.com/cases';
+    }
+
+    private static function buildCaseReplyMarkup(array $caseData, string $caseUrl): array
+    {
+        $caseLabel = trim((string) ($caseData['case_id'] ?? '')) ?: ($caseData['id'] ?? 'Case');
+
+        return [
+            'inline_keyboard' => [
+                [
+                    ['text' => '🌐 Open Case (' . $caseLabel . ')', 'url' => $caseUrl],
+                ],
+            ],
+        ];
+    }
+
+    public static function notifyCaseCreated(array $caseData, string $actor): bool
+    {
+        $caseToken = self::getCaseToken();
+        $chatId = self::getCaseGroupChatId();
 
         $priorityEmoji = match ($caseData['priority'] ?? 'Medium') {
             'Critical' => '🔴 [CRITICAL]',
@@ -117,6 +150,9 @@ class TelegramService
             default => '⚪'
         };
 
+        $caseUrl = self::buildCaseUrl($caseData);
+        $caseLabel = trim((string) ($caseData['case_id'] ?? '')) ?: (string) ($caseData['id'] ?? 'View Case');
+
         $msg = "<b>🆕 NEW IT SUPPORT CASE</b>\n\n" .
             "<b>Case ID:</b> <code>" . self::escape($caseData['case_id'] ?? '') . "</code>\n" .
             "<b>Priority:</b> {$priorityEmoji} " . self::escape($caseData['priority'] ?? '') . "\n" .
@@ -124,12 +160,15 @@ class TelegramService
             "<b>Assigned To:</b> " . self::escape($caseData['assigned_to'] ?: 'Unassigned') . "\n" .
             "<b>Created By:</b> " . self::escape($actor) . "\n" .
             "<b>Due Date:</b> " . self::escape($caseData['due_date'] ?: 'None') . "\n\n" .
-            "<b>Description:</b>\n" . self::escape($caseData['description'] ?? '');
+            "<b>Description:</b>\n" . self::escape($caseData['description'] ?? '') . "\n\n" .
+            "<b>Case Link:</b> <a href=\"{$caseUrl}\">Open Case (" . self::escape($caseLabel) . ")</a>";
 
-        $sent = self::sendMessage($chatId, $msg, $caseToken);
+        $replyMarkup = self::buildCaseReplyMarkup($caseData, $caseUrl);
+
+        $sent = self::sendMessage($chatId, $msg, $caseToken, $replyMarkup);
 
         // Notify individual assignee directly if assigned
-        self::notifyAssigneeDirectly($caseData['assigned_to'] ?? '', $msg, $caseToken);
+        self::notifyAssigneeDirectly($caseData['assigned_to'] ?? '', $msg, $caseToken, $replyMarkup);
 
         return $sent;
     }
@@ -137,10 +176,7 @@ class TelegramService
     public static function notifyCaseUpdated(array $caseData, string $oldStatus, string $newStatus, string $actor, ?string $remarks = null): bool
     {
         $caseToken = self::getCaseToken();
-        $chatId = CaseSetting::get('case_telegram_group_chat_id')
-            ?: CaseSetting::get('telegramGroupChatId')
-            ?: CaseSetting::get('telegram_chat_id_admin')
-            ?: env('TELEGRAM_CHAT_ID_ADMIN', '-1001502645326');
+        $chatId = self::getCaseGroupChatId();
 
         $statusEmoji = match ($newStatus) {
             'Fixed' => '🛠️ FIXED',
@@ -151,6 +187,9 @@ class TelegramService
             default => 'ℹ️ ' . strtoupper($newStatus)
         };
 
+        $caseUrl = self::buildCaseUrl($caseData);
+        $caseLabel = trim((string) ($caseData['case_id'] ?? '')) ?: (string) ($caseData['id'] ?? 'View Case');
+
         $msg = "<b>📢 CASE STATUS UPDATE</b>\n\n" .
             "<b>Case ID:</b> <code>" . self::escape($caseData['case_id'] ?? '') . "</code>\n" .
             "<b>Status:</b> {$oldStatus} ➡️ <b>{$statusEmoji}</b>\n" .
@@ -158,20 +197,54 @@ class TelegramService
             "<b>Assigned To:</b> " . self::escape($caseData['assigned_to'] ?: 'Unassigned') . "\n";
 
         if ($remarks) {
-            $msg .= "\n<b>Remarks:</b>\n" . self::escape($remarks);
+            $msg .= "\n<b>Remarks:</b>\n" . self::escape($remarks) . "\n";
         }
 
-        $sent = self::sendMessage($chatId, $msg, $caseToken);
+        $msg .= "\n<b>Case Link:</b> <a href=\"{$caseUrl}\">Open Case (" . self::escape($caseLabel) . ")</a>";
 
-        self::notifyAssigneeDirectly($caseData['assigned_to'] ?? '', $msg, $caseToken);
+        $replyMarkup = self::buildCaseReplyMarkup($caseData, $caseUrl);
+
+        $sent = self::sendMessage($chatId, $msg, $caseToken, $replyMarkup);
+
+        self::notifyAssigneeDirectly($caseData['assigned_to'] ?? '', $msg, $caseToken, $replyMarkup);
 
         return $sent;
     }
 
     /**
+     * Send Case SLA summary report to the Case Management Telegram group.
+     */
+    public static function sendCaseSlaReport(int $totalOpen, int $critical, int $overdue, int $medium = 0, int $low = 0): bool
+    {
+        $caseToken = self::getCaseToken();
+        $chatId = self::getCaseGroupChatId();
+        $slaUrl = 'https://ict-portal.kaldisbunnaet.com/cases/sla';
+
+        $msg = "<b>📊 KALDIS ICT CASE SLA REPORT</b>\n\n" .
+            "<b>Total Active Cases:</b> {$totalOpen}\n" .
+            "<b>🔴 Critical Cases:</b> {$critical}\n" .
+            "<b>🟡 Medium Cases:</b> {$medium}\n" .
+            "<b>🟢 Low Cases:</b> {$low}\n" .
+            "<b>⚠️ Overdue Cases:</b> {$overdue}\n" .
+            "<b>Generated At:</b> " . now()->format('Y-m-d H:i') . "\n\n" .
+            "<b>SLA Dashboard:</b> <a href=\"{$slaUrl}\">Open SLA &amp; Escalations</a>\n" .
+            "<i>Please review open tickets on the ICT Portal.</i>";
+
+        $replyMarkup = [
+            'inline_keyboard' => [
+                [
+                    ['text' => '📊 Open SLA Dashboard', 'url' => $slaUrl],
+                ],
+            ],
+        ];
+
+        return self::sendMessage($chatId, $msg, $caseToken, $replyMarkup);
+    }
+
+    /**
      * Direct notification to individual assignee Telegram ID.
      */
-    protected static function notifyAssigneeDirectly(?string $assigneeName, string $message, string $caseToken): void
+    protected static function notifyAssigneeDirectly(?string $assigneeName, string $message, string $caseToken, ?array $replyMarkup = null): void
     {
         if (empty($assigneeName)) return;
 
@@ -183,7 +256,7 @@ class TelegramService
                 ->first();
 
             if ($assignee && !empty($assignee->telegram_id)) {
-                self::sendMessage($assignee->telegram_id, $message, $caseToken);
+                self::sendMessage($assignee->telegram_id, $message, $caseToken, $replyMarkup);
             }
         } catch (\Throwable $e) {
             Log::warning('TelegramService::notifyAssigneeDirectly: ' . $e->getMessage());

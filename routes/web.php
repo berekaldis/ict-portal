@@ -92,6 +92,7 @@ Route::middleware('auth')->group(function () {
         Route::get('/create', [CaseController::class, 'create'])->name('create');
         Route::post('/', [CaseController::class, 'store'])->name('store');
         Route::get('/sla', [CaseController::class, 'sla'])->name('sla');
+        Route::post('/sla/report', [CaseController::class, 'sendSlaReport'])->name('sla.report');
         Route::post('/export', [CaseController::class, 'export'])->name('export');
 
         Route::post('/assignees', [CaseAssigneeController::class, 'store'])->name('assignees.store');

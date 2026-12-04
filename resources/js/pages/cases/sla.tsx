@@ -12,7 +12,7 @@ import {
     Send,
     ShieldAlert,
 } from 'lucide-react';
-import React from 'react';
+import React, { useState } from 'react';
 
 interface Props {
     slaData: {
@@ -26,8 +26,18 @@ interface Props {
 }
 
 export default function CaseSla({ slaData }: Props) {
+    const [sending, setSending] = useState(false);
+
     const handleSendReport = () => {
-        router.post(route('cases.sla.report'));
+        router.post(
+            route('cases.sla.report'),
+            {},
+            {
+                preserveScroll: true,
+                onStart: () => setSending(true),
+                onFinish: () => setSending(false),
+            }
+        );
     };
 
     const todayStr = new Date().toISOString().split('T')[0];
@@ -54,8 +64,8 @@ export default function CaseSla({ slaData }: Props) {
                         </div>
                     </div>
 
-                    <Button onClick={handleSendReport} variant="default" className="h-9 font-medium">
-                        <Send className="h-3.5 w-3.5 mr-1.5" /> Dispatch SLA Report to Telegram
+                    <Button onClick={handleSendReport} disabled={sending} variant="default" className="h-9 font-medium">
+                        <Send className="h-3.5 w-3.5 mr-1.5" /> {sending ? 'Dispatching...' : 'Dispatch SLA Report to Telegram'}
                     </Button>
                 </div>
 

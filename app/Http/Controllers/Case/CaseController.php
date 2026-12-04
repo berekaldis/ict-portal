@@ -6,7 +6,6 @@ use App\Http\Controllers\Controller;
 use App\Models\CaseAssignee;
 use App\Models\CaseHistory;
 use App\Models\CaseItem;
-use App\Models\CaseSetting;
 use App\Models\CaseType;
 use App\Services\TelegramService;
 use Illuminate\Http\RedirectResponse;
@@ -304,17 +303,21 @@ class CaseController extends Controller
         $today = date('Y-m-d');
 
         $critical = $cases->where('priority', 'Critical')->count();
+        $medium = $cases->where('priority', 'Medium')->count();
+        $low = $cases->where('priority', 'Low')->count();
         $overdue = $cases->filter(fn($c) => $c->due_date && $c->due_date->format('Y-m-d') < $today)->count();
 
-        $msg = "<b>📊 KALDIS ICT CASE SLA REPORT</b>\n\n" .
-            "<b>Total Active Cases:</b> " . $cases->count() . "\n" .
-            "<b>🔴 Critical Cases:</b> " . $critical . "\n" .
-            "<b>⚠️ Overdue Cases:</b> " . $overdue . "\n" .
-            "<b>Generated At:</b> " . now()->format('Y-m-d H:i') . "\n\n" .
-            "<i>Please review open tickets on the ICT Portal.</i>";
+        $sent = TelegramService::sendCaseSlaReport(
+            $cases->count(),
+            $critical,
+            $overdue,
+            $medium,
+            $low
+        );
 
-        $chatId = CaseSetting::get('telegram_chat_id_admin') ?: env('TELEGRAM_CHAT_ID_ADMIN', '-1001502645326');
-        TelegramService::sendMessage($chatId, $msg);
+        if (!$sent) {
+            return back()->with('error', 'Failed to send SLA Report to Telegram. Please check your Case Management Bot Token and Chat ID settings.');
+        }
 
         return back()->with('success', 'SLA Report sent to Telegram successfully!');
     }
