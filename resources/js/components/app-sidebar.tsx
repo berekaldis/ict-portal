@@ -8,6 +8,7 @@ import {
     SidebarHeader,
     SidebarMenu,
     SidebarMenuItem,
+    useSidebar,
 } from '@/components/ui/sidebar';
 import { Link } from '@inertiajs/react';
 import {
@@ -359,12 +360,22 @@ const sections: NavSection[] = [
 ];
 
 export function AppSidebar() {
+    const { isMobile, setOpenMobile, setOpen } = useSidebar();
+
+    const handleLogoClick = () => {
+        if (isMobile) {
+            setOpenMobile(false);
+        } else {
+            setOpen(false);
+        }
+    };
+
     return (
         <Sidebar collapsible="icon" variant="inset">
             <SidebarHeader>
                 <SidebarMenu>
                     <SidebarMenuItem>
-                        <Link href="/dashboard" prefetch>
+                        <Link href="/dashboard" prefetch onClick={handleLogoClick}>
                             <AppLogo />
                         </Link>
                     </SidebarMenuItem>

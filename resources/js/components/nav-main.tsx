@@ -323,7 +323,7 @@ function NavSectionItem({
 export function NavMain({ sections }: Props) {
     const { can, isItTeam } = usePermission();
     const { url } = usePage();
-    const { isMobile, setOpenMobile, state } = useSidebar();
+    const { isMobile, setOpenMobile, setOpen, state } = useSidebar();
     const isCollapsed = state === 'collapsed' && !isMobile;
 
     // Determine which section contains the currently active route
@@ -379,6 +379,8 @@ export function NavMain({ sections }: Props) {
     const handleLinkClick = () => {
         if (isMobile) {
             setOpenMobile(false);
+        } else {
+            setOpen(false);
         }
     };
 

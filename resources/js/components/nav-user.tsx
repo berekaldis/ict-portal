@@ -27,7 +27,7 @@ import {
 import React, { useState } from 'react';
 
 export function NavUser() {
-    const { isMobile, state } = useSidebar();
+    const { isMobile, setOpenMobile, setOpen, state } = useSidebar();
     const { props } = usePage<any>();
     const user = props.auth?.user;
     const roles: string[] = props.auth?.roles || [];
@@ -137,6 +137,7 @@ export function NavUser() {
                                 <DropdownMenuItem asChild>
                                     <Link
                                         href={route('settings.index')}
+                                        onClick={() => (isMobile ? setOpenMobile(false) : setOpen(false))}
                                         className="w-full flex items-center gap-2 px-2.5 py-2 text-xs rounded-md cursor-pointer hover:bg-muted"
                                     >
                                         <Settings className="h-3.5 w-3.5 text-muted-foreground" />
