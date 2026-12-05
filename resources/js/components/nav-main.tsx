@@ -128,8 +128,11 @@ export function isRouteActive(itemHref: string, currentUrl: string): boolean {
         }
     }
 
-    // 6b. Disallow /pension from matching /pension/saved
-    if (targetPath === '/pension' && currentPath.startsWith('/pension/saved')) {
+    // 6b. Disallow /pension from matching /pension/saved or /pension/print
+    if (
+        targetPath === '/pension' &&
+        (currentPath.startsWith('/pension/saved') || currentPath.startsWith('/pension/print'))
+    ) {
         return false;
     }
 

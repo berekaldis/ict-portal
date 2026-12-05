@@ -39,7 +39,7 @@ export function AppHeader({ breadcrumbs = [] }: Props) {
     };
 
     return (
-        <header className="flex h-14 shrink-0 items-center gap-2 border-b border-border/50 bg-background/80 px-4 backdrop-blur-sm sticky top-0 z-10 justify-between">
+        <header className="flex h-14 shrink-0 items-center gap-2 border-b border-border/50 bg-background/80 px-4 backdrop-blur-sm sticky top-0 z-10 justify-between print:hidden">
             <div className="flex items-center gap-2 min-w-0">
                 <SidebarTrigger className="-ml-1" />
                 <div className="h-4 w-[1px] bg-border mx-1 shrink-0" />

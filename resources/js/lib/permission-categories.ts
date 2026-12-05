@@ -8,6 +8,7 @@ export const CATEGORY_ORDER = [
     'IT Survey & Audit',
     'Sales Reconciliation',
     'HR Management',
+    'Pension',
     'Case Management (IT Only)',
     'Edit & Void Requests',
     'User & Organization',
@@ -36,6 +37,10 @@ export function getPermissionCategory(perm: string): string {
 
     if (p.startsWith('hr.') || p.includes('internship') || p.includes('qualification') || p.includes('recruitment')) {
         return 'HR Management';
+    }
+
+    if (p.startsWith('pension.') || p.includes('pension')) {
+        return 'Pension';
     }
 
     if (p.startsWith('case.')) {
@@ -68,6 +73,7 @@ export function groupPermissionsList(permissions: string[]): GroupedPermissions 
         'IT Survey & Audit': [],
         'Sales Reconciliation': [],
         'HR Management': [],
+        'Pension': [],
         'Case Management (IT Only)': [],
         'Edit & Void Requests': [],
         'User & Organization': [],

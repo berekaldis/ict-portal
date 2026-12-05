@@ -205,12 +205,13 @@ Route::middleware('auth')->group(function () {
     // PENSION MODULE
     // ============================================================
     Route::prefix('pension')->name('pension.')->group(function () {
-        Route::get('/', [PensionController::class, 'index'])->name('index');
-        Route::get('/employees', [PensionController::class, 'employees'])->name('employees');
-        Route::post('/', [PensionController::class, 'store'])->name('store');
-        Route::get('/saved', [PensionController::class, 'history'])->name('saved');
-        Route::post('/saved/bulk-delete', [PensionController::class, 'bulkDestroy'])->name('bulk-destroy');
-        Route::delete('/saved/{id}', [PensionController::class, 'destroy'])->name('destroy')->whereNumber('id');
+        Route::get('/', [PensionController::class, 'index'])->name('index')->middleware('can:pension.view');
+        Route::get('/employees', [PensionController::class, 'employees'])->name('employees')->middleware('can:pension.view');
+        Route::post('/', [PensionController::class, 'store'])->name('store')->middleware('can:pension.create');
+        Route::get('/saved', [PensionController::class, 'history'])->name('saved')->middleware('can:pension.view');
+        Route::get('/print', [PensionController::class, 'printDocument'])->name('print')->middleware('permission:pension.print|pension.view');
+        Route::post('/saved/bulk-delete', [PensionController::class, 'bulkDestroy'])->name('bulk-destroy')->middleware('can:pension.delete');
+        Route::delete('/saved/{id}', [PensionController::class, 'destroy'])->name('destroy')->whereNumber('id')->middleware('can:pension.delete');
     });
 
     // ============================================================

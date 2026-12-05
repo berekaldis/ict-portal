@@ -12,8 +12,10 @@ interface SavedRecord {
     branch_id: number | null;
     branch_name: string;
     employee_name: string;
+    pid?: string;
     tin: string;
     hire_date: string;
+    end_date?: string;
     gross_total: string;
     employee_contribution: string;
     employer_contribution: string;
@@ -97,13 +99,15 @@ export default function PensionHistory({
 
     const handleExportCsv = () => {
         const headers = [
-            'የሠራተኛው ስም',
-            'የተቀጠሩበት ቀን',
-            'የወር ደመወዝ',
-            '7%',
-            '11%',
-            '18%',
+            'Employee TIN',
+            'Employee Full Name',
+            'PID',
+            'Start Date',
+            'End Date',
+            'Basic Salary',
         ];
+
+        const cleanVal = (val: string | undefined) => (!val || val === '-' ? '' : val);
 
         const escapeCell = (val: string | number) => {
             const s = String(val ?? '');
@@ -114,12 +118,12 @@ export default function PensionHistory({
             headers.map(escapeCell).join(','),
             ...records.map((r) =>
                 [
-                    r.employee_name,
-                    r.hire_date,
+                    cleanVal(r.tin),
+                    cleanVal(r.employee_name),
+                    cleanVal(r.pid),
+                    cleanVal(r.hire_date),
+                    cleanVal(r.end_date),
                     r.gross_total,
-                    r.employee_contribution,
-                    r.employer_contribution,
-                    r.total_contribution,
                 ]
                     .map(escapeCell)
                     .join(','),
@@ -303,10 +307,12 @@ export default function PensionHistory({
                                         <th className="px-3 py-2.5">#</th>
                                         <th className="px-3 py-2.5">Emp Code</th>
                                         <th className="px-3 py-2.5">Branch</th>
-                                        <th className="px-3 py-2.5">የሠራተኛው ስም</th>
-                                        <th className="px-3 py-2.5">የቋሚ ሠራተኛው TIN</th>
-                                        <th className="px-3 py-2.5">የተቀጠሩበት ቀን</th>
-                                        <th className="px-3 py-2.5 text-right">የወር ደመወዝ</th>
+                                        <th className="px-3 py-2.5">Employee Full Name</th>
+                                        <th className="px-3 py-2.5">PID</th>
+                                        <th className="px-3 py-2.5">Employee TIN</th>
+                                        <th className="px-3 py-2.5">Start Date</th>
+                                        <th className="px-3 py-2.5">End Date</th>
+                                        <th className="px-3 py-2.5 text-right">Basic Salary</th>
                                         <th className="px-3 py-2.5 text-right">7%</th>
                                         <th className="px-3 py-2.5 text-right">11%</th>
                                         <th className="px-3 py-2.5 text-right">18%</th>
@@ -317,7 +323,7 @@ export default function PensionHistory({
                                 <tbody className="divide-y divide-border">
                                     {records.length === 0 ? (
                                         <tr>
-                                            <td colSpan={13} className="px-4 py-8 text-center text-sm text-muted-foreground">
+                                            <td colSpan={15} className="px-4 py-8 text-center text-sm text-muted-foreground">
                                                 No saved pension contributions yet.
                                             </td>
                                         </tr>
@@ -337,8 +343,10 @@ export default function PensionHistory({
                                                 <td className="px-3 py-2 font-mono font-medium">{row.emp_code}</td>
                                                 <td className="px-3 py-2">{row.branch_name}</td>
                                                 <td className="px-3 py-2 font-medium">{row.employee_name}</td>
+                                                <td className="px-3 py-2">{row.pid || '-'}</td>
                                                 <td className="px-3 py-2">{row.tin}</td>
-                                                <td className="px-3 py-2 tabular-nums">{row.hire_date}</td>
+                                                <td className="px-3 py-2 tabular-nums whitespace-nowrap">{row.hire_date}</td>
+                                                <td className="px-3 py-2 tabular-nums whitespace-nowrap">{row.end_date || '-'}</td>
                                                 <td className="px-3 py-2 text-right tabular-nums">{row.gross_total}</td>
                                                 <td className="px-3 py-2 text-right tabular-nums">{row.employee_contribution}</td>
                                                 <td className="px-3 py-2 text-right tabular-nums">{row.employer_contribution}</td>
@@ -354,7 +362,7 @@ export default function PensionHistory({
                                 {records.length > 0 && (
                                     <tfoot className="border-t border-border bg-muted/50 font-semibold">
                                         <tr>
-                                            <td colSpan={7} className="px-3 py-2.5 text-right">
+                                            <td colSpan={9} className="px-3 py-2.5 text-right">
                                                 ድምር (Total)
                                             </td>
                                             <td className="px-3 py-2.5 text-right tabular-nums">{totals.gross}</td>

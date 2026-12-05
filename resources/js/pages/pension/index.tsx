@@ -13,7 +13,7 @@ import { EthiopianMonthYearPicker } from '@/components/ui/ethiopian-month-year-p
 import { SearchableSelect } from '@/components/ui/searchable-select';
 import AppLayout from '@/layouts/app-layout';
 import { Head, Link, router, useForm, usePage } from '@inertiajs/react';
-import { History, Landmark, Loader2, Plus, Printer, RefreshCw, Save, Trash2 } from 'lucide-react';
+import { History, Landmark, Loader2, Plus, RefreshCw, Save, Trash2 } from 'lucide-react';
 import React, { useMemo, useState } from 'react';
 
 interface BranchOption {
@@ -319,9 +319,6 @@ export default function PensionIndex({ branches = [], sourceError = null, pensio
                             <Link href="/pension/saved">
                                 <History className="mr-1.5 h-4 w-4" /> Saved Data
                             </Link>
-                        </Button>
-                        <Button type="button" variant="outline" size="sm" onClick={() => window.print()}>
-                            <Printer className="mr-1.5 h-4 w-4" /> Print
                         </Button>
                     </div>
                 </div>
