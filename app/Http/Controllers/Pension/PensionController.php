@@ -17,43 +17,154 @@ use Throwable;
 class PensionController extends Controller
 {
     /**
-     * Load distinct branches from source.pension_import with 30-minute local caching.
+     * Load distinct branches from source.pension_import with 30-minute caching,
+     * 2-minute offline fast-fail cache, and local pension_import fallback.
      *
      * @return array{branches: array<int, array{branch_id: mixed, branch_name: string}>, error: string|null}
      */
     private function getSourceBranches(bool $forceRefresh = false): array
     {
         $cacheKey = 'pension.source.branches';
+        $offlineKey = 'pension.source.offline';
 
         if ($forceRefresh) {
             Cache::forget($cacheKey);
+            Cache::forget($offlineKey);
+        }
+
+        $cached = Cache::get($cacheKey);
+        if (is_array($cached)) {
+            return ['branches' => $cached, 'error' => null];
+        }
+
+        $offlineMsg = Cache::get($offlineKey);
+        if (is_string($offlineMsg) && $offlineMsg !== '') {
+            return $this->getLocalFallbackBranches($offlineMsg);
         }
 
         try {
-            $branches = Cache::remember($cacheKey, now()->addMinutes(30), function () {
-                return DB::connection('source')
-                    ->table('pension_import')
-                    ->select('branch_id', 'branch_name')
-                    ->whereNotNull('branch_name')
-                    ->where('branch_name', '!=', '')
-                    ->distinct()
-                    ->orderBy('branch_name')
-                    ->get()
-                    ->map(fn ($row) => [
-                        'branch_id' => $row->branch_id,
-                        'branch_name' => trim((string) $row->branch_name),
-                    ])
-                    ->values()
-                    ->all();
-            });
+            $branches = DB::connection('source')
+                ->table('pension_import')
+                ->select('branch_id', 'branch_name')
+                ->whereNotNull('branch_name')
+                ->where('branch_name', '!=', '')
+                ->distinct()
+                ->orderBy('branch_name')
+                ->get()
+                ->map(fn ($row) => [
+                    'branch_id' => $row->branch_id,
+                    'branch_name' => trim((string) $row->branch_name),
+                ])
+                ->values()
+                ->all();
+
+            Cache::put($cacheKey, $branches, now()->addMinutes(30));
 
             return ['branches' => $branches, 'error' => null];
         } catch (Throwable $e) {
-            return [
-                'branches' => [],
-                'error' => 'Unable to load branches from source database: ' . $e->getMessage(),
-            ];
+            $msg = 'Source database (91.204.209.46) is unreachable: ' . $e->getMessage();
+            Cache::put($offlineKey, $msg, now()->addMinutes(2));
+
+            return $this->getLocalFallbackBranches($msg);
         }
+    }
+
+    /**
+     * Fallback to local kaldisbp_ict.pension_import when remote source is offline.
+     *
+     * @return array{branches: array<int, array{branch_id: mixed, branch_name: string}>, error: string|null}
+     */
+    private function getLocalFallbackBranches(string $sourceError): array
+    {
+        try {
+            $local = DB::table('pension_import')
+                ->select('branch_id', 'branch_name')
+                ->whereNotNull('branch_name')
+                ->where('branch_name', '!=', '')
+                ->distinct()
+                ->orderBy('branch_name')
+                ->get()
+                ->map(fn ($row) => [
+                    'branch_id' => $row->branch_id,
+                    'branch_name' => trim((string) $row->branch_name),
+                ])
+                ->values()
+                ->all();
+
+            if (!empty($local)) {
+                return ['branches' => $local, 'error' => null];
+            }
+        } catch (Throwable) {
+            // ignore local fallback errors
+        }
+
+        return ['branches' => [], 'error' => $sourceError];
+    }
+
+    /**
+     * Lookup employee details by emp_code with offline fast-fail and local fallback.
+     *
+     * @param  array<int, string>  $empCodes
+     * @return array{rows: \Illuminate\Support\Collection, error: string|null}
+     */
+    private function lookupSourceEmployees(array $empCodes): array
+    {
+        if (empty($empCodes)) {
+            return ['rows' => collect(), 'error' => null];
+        }
+
+        $empCacheKey = 'pension.source.emp_lookup.' . md5(implode(',', $empCodes));
+        $cached = Cache::get($empCacheKey);
+        if ($cached instanceof \Illuminate\Support\Collection) {
+            return ['rows' => $cached, 'error' => null];
+        }
+
+        $cols = [
+            'emp_code',
+            'first_name',
+            'second_name',
+            'third_name',
+            'tin',
+            'employeement_date',
+            'branch_id',
+            'branch_name',
+            'gross_total',
+        ];
+
+        $offlineMsg = Cache::get('pension.source.offline');
+        if (!is_string($offlineMsg) || $offlineMsg === '') {
+            try {
+                $rows = DB::connection('source')
+                    ->table('pension_import')
+                    ->select($cols)
+                    ->whereIn('emp_code', $empCodes)
+                    ->get()
+                    ->keyBy('emp_code');
+
+                Cache::put($empCacheKey, $rows, now()->addMinutes(15));
+
+                return ['rows' => $rows, 'error' => null];
+            } catch (Throwable $e) {
+                $offlineMsg = 'Source database (91.204.209.46) is unreachable: ' . $e->getMessage();
+                Cache::put('pension.source.offline', $offlineMsg, now()->addMinutes(2));
+            }
+        }
+
+        try {
+            $localRows = DB::table('pension_import')
+                ->select($cols)
+                ->whereIn('emp_code', $empCodes)
+                ->get()
+                ->keyBy('emp_code');
+
+            if ($localRows->isNotEmpty()) {
+                return ['rows' => $localRows, 'error' => null];
+            }
+        } catch (Throwable) {
+            // ignore local fallback errors
+        }
+
+        return ['rows' => collect(), 'error' => $offlineMsg];
     }
 
     /**
@@ -303,36 +414,13 @@ class PensionController extends Controller
 
         $empCodes = $savedRows->pluck('emp_code')->filter()->unique()->sort()->values()->all();
 
-        $sourceByEmp = collect();
         $branchResult = $this->getSourceBranches($request->boolean('refresh'));
         $sourceBranches = $branchResult['branches'];
         $sourceError = $branchResult['error'];
 
-        try {
-            if (!empty($empCodes)) {
-                $empCacheKey = 'pension.source.emp_lookup.' . md5(implode(',', $empCodes));
-                $sourceByEmp = Cache::remember($empCacheKey, now()->addMinutes(15), function () use ($empCodes) {
-                    return DB::connection('source')
-                        ->table('pension_import')
-                        ->select([
-                            'emp_code',
-                            'first_name',
-                            'second_name',
-                            'third_name',
-                            'tin',
-                            'employeement_date',
-                            'branch_id',
-                            'branch_name',
-                            'gross_total',
-                        ])
-                        ->whereIn('emp_code', $empCodes)
-                        ->get()
-                        ->keyBy('emp_code');
-                });
-            }
-        } catch (Throwable $e) {
-            $sourceError = $sourceError ?: ('Unable to enrich from source database: ' . $e->getMessage());
-        }
+        $empLookup = $this->lookupSourceEmployees($empCodes);
+        $sourceByEmp = $empLookup['rows'];
+        $sourceError = $sourceError ?: $empLookup['error'];
 
         $branchNameById = collect($sourceBranches)->pluck('branch_name', 'branch_id');
 
@@ -495,32 +583,9 @@ class PensionController extends Controller
             $savedRows = $query->get();
             $empCodes = $savedRows->pluck('emp_code')->filter()->unique()->sort()->values()->all();
 
-            $sourceByEmp = collect();
-            try {
-                if (!empty($empCodes)) {
-                    $empCacheKey = 'pension.source.emp_lookup.' . md5(implode(',', $empCodes));
-                    $sourceByEmp = Cache::remember($empCacheKey, now()->addMinutes(15), function () use ($empCodes) {
-                        return DB::connection('source')
-                            ->table('pension_import')
-                            ->select([
-                                'emp_code',
-                                'first_name',
-                                'second_name',
-                                'third_name',
-                                'tin',
-                                'employeement_date',
-                                'branch_id',
-                                'branch_name',
-                                'gross_total',
-                            ])
-                            ->whereIn('emp_code', $empCodes)
-                            ->get()
-                            ->keyBy('emp_code');
-                    });
-                }
-            } catch (Throwable $e) {
-                $sourceError = $sourceError ?: ('Unable to enrich from source database: ' . $e->getMessage());
-            }
+            $empLookup = $this->lookupSourceEmployees($empCodes);
+            $sourceByEmp = $empLookup['rows'];
+            $sourceError = $sourceError ?: $empLookup['error'];
 
             $records = $savedRows->values()->map(function ($row, int $idx) use ($sourceByEmp) {
                 $src = $row->emp_code ? $sourceByEmp->get($row->emp_code) : null;
