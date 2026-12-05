@@ -349,7 +349,7 @@ class PensionController extends Controller
             $hireDate = '';
             if ($src && !empty($src->employeement_date)) {
                 try {
-                    $hireDate = Carbon::parse($src->employeement_date)->format('Y-m-d');
+                    $hireDate = Carbon::parse($src->employeement_date)->format('d-m-Y');
                 } catch (Throwable) {
                     $hireDate = '';
                 }
@@ -361,8 +361,10 @@ class PensionController extends Controller
                 'branch_id' => $row->branch_id,
                 'branch_name' => $src->branch_name ?? ($row->branch_id ? ($branchNameById[$row->branch_id] ?? 'Branch #' . $row->branch_id) : '-'),
                 'employee_name' => $fullName,
+                'pid' => '',
                 'tin' => $src->tin ?? '-',
                 'hire_date' => $hireDate ?: '-',
+                'end_date' => '',
                 'gross_total' => $src ? number_format((float) ($src->gross_total ?? 0), 2, '.', '') : '0.00',
                 'employee_contribution' => number_format((float) ($row->{'7%'} ?? 0), 2, '.', ''),
                 'employer_contribution' => number_format((float) ($row->{'11%'} ?? 0), 2, '.', ''),
@@ -427,5 +429,147 @@ class PensionController extends Controller
             ->delete();
 
         return back()->with('success', "Deleted {$deleted} selected pension record(s).");
+    }
+
+    /**
+     * Display a read-only, print-ready Contribution Form filtered from Saved Data.
+     */
+    public function printDocument(Request $request): Response
+    {
+        $branchFilter = $request->query('branch_id', '');
+        $monthFilter = $request->query('payroll_month', '');
+        $yearFilter = $request->query('payroll_year', '');
+
+        $branchResult = $this->getSourceBranches($request->boolean('refresh'));
+        $sourceBranches = $branchResult['branches'];
+        $sourceError = $branchResult['error'];
+        $branchNameById = collect($sourceBranches)->pluck('branch_name', 'branch_id');
+
+        $savedBranchIds = DB::table('pension_contributions')
+            ->whereNotNull('branch_id')
+            ->distinct()
+            ->pluck('branch_id')
+            ->all();
+
+        $branches = collect($savedBranchIds)
+            ->map(fn ($id) => [
+                'branch_id' => (int) $id,
+                'branch_name' => $branchNameById[$id] ?? ('Branch #' . $id),
+            ])
+            ->sortBy('branch_name')
+            ->values()
+            ->all();
+
+        $months = DB::table('pension_contributions')
+            ->whereNotNull('payroll_month')
+            ->distinct()
+            ->pluck('payroll_month')
+            ->values()
+            ->all();
+
+        $years = DB::table('pension_contributions')
+            ->whereNotNull('payroll_year')
+            ->distinct()
+            ->orderByDesc('payroll_year')
+            ->pluck('payroll_year')
+            ->values()
+            ->all();
+
+        $records = [];
+        $selectedBranchName = '';
+
+        if (filled($branchFilter)) {
+            $selectedBranchName = $branchNameById[(int) $branchFilter] ?? ('Branch #' . $branchFilter);
+
+            $query = DB::table('pension_contributions')
+                ->where('branch_id', (int) $branchFilter)
+                ->orderBy('id');
+
+            if (filled($monthFilter)) {
+                $query->where('payroll_month', $monthFilter);
+            }
+            if (filled($yearFilter)) {
+                $query->where('payroll_year', (int) $yearFilter);
+            }
+
+            $savedRows = $query->get();
+            $empCodes = $savedRows->pluck('emp_code')->filter()->unique()->sort()->values()->all();
+
+            $sourceByEmp = collect();
+            try {
+                if (!empty($empCodes)) {
+                    $empCacheKey = 'pension.source.emp_lookup.' . md5(implode(',', $empCodes));
+                    $sourceByEmp = Cache::remember($empCacheKey, now()->addMinutes(15), function () use ($empCodes) {
+                        return DB::connection('source')
+                            ->table('pension_import')
+                            ->select([
+                                'emp_code',
+                                'first_name',
+                                'second_name',
+                                'third_name',
+                                'tin',
+                                'employeement_date',
+                                'branch_id',
+                                'branch_name',
+                                'gross_total',
+                            ])
+                            ->whereIn('emp_code', $empCodes)
+                            ->get()
+                            ->keyBy('emp_code');
+                    });
+                }
+            } catch (Throwable $e) {
+                $sourceError = $sourceError ?: ('Unable to enrich from source database: ' . $e->getMessage());
+            }
+
+            $records = $savedRows->values()->map(function ($row, int $idx) use ($sourceByEmp) {
+                $src = $row->emp_code ? $sourceByEmp->get($row->emp_code) : null;
+
+                $fullName = $src
+                    ? collect([$src->first_name, $src->second_name, $src->third_name])
+                        ->map(fn ($p) => trim((string) $p))
+                        ->filter()
+                        ->implode(' ')
+                    : ($row->emp_code ?? '-');
+
+                $hireDate = '';
+                if ($src && !empty($src->employeement_date)) {
+                    try {
+                        $hireDate = Carbon::parse($src->employeement_date)->format('d-m-Y');
+                    } catch (Throwable) {
+                        $hireDate = '';
+                    }
+                }
+
+                return [
+                    'serial_number' => $idx + 1,
+                    'emp_code' => $row->emp_code ?? '',
+                    'employee_id' => $src->tin ?? '',
+                    'employee_name' => $fullName,
+                    'hire_date' => $hireDate ?: '-',
+                    'basic_salary' => $src ? number_format((float) ($src->gross_total ?? 0), 2, '.', '') : '0.00',
+                    'employee_contribution' => number_format((float) ($row->{'7%'} ?? 0), 2, '.', ''),
+                    'employer_contribution' => number_format((float) ($row->{'11%'} ?? 0), 2, '.', ''),
+                    'total_contribution' => number_format((float) ($row->{'18%'} ?? 0), 2, '.', ''),
+                    'payroll_month' => $row->payroll_month ?? '',
+                    'payroll_year' => $row->payroll_year ?? '',
+                ];
+            })->all();
+        }
+
+        return Inertia::render('pension/print', [
+            'records' => $records,
+            'branches' => $branches,
+            'months' => $months,
+            'years' => $years,
+            'selectedBranchName' => $selectedBranchName,
+            'filters' => [
+                'branch_id' => $branchFilter,
+                'payroll_month' => $monthFilter,
+                'payroll_year' => $yearFilter,
+            ],
+            'pensionLogo' => (string) CaseSetting::get('pension_logo', ''),
+            'sourceError' => $sourceError,
+        ]);
     }
 }

@@ -29,6 +29,7 @@ import {
     MessageSquare,
     Phone,
     PlusCircle,
+    Printer,
     Receipt,
     Send,
     Server,
@@ -290,16 +291,25 @@ const sections: NavSection[] = [
     {
         label: 'Pension',
         icon: Landmark,
+        permission: 'pension.view|pension.create|pension.print|pension.delete',
         items: [
             {
                 title: 'Contribution Form',
                 href: '/pension',
                 icon: FileText,
+                permission: 'pension.view',
             },
             {
                 title: 'Saved Data',
                 href: '/pension/saved',
                 icon: ClipboardCheck,
+                permission: 'pension.view',
+            },
+            {
+                title: 'Print Document',
+                href: '/pension/print',
+                icon: Printer,
+                permission: 'pension.print|pension.view',
             },
         ],
     },
