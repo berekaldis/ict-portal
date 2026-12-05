@@ -28,6 +28,10 @@ class PermissionCategoryHelper
             return 'HR Management';
         }
 
+        if (str_starts_with($perm, 'pension.') || str_contains($perm, 'pension')) {
+            return 'Pension';
+        }
+
         if (str_starts_with($perm, 'case.')) {
             return 'Case Management (IT Only)';
         }
@@ -55,6 +59,7 @@ class PermissionCategoryHelper
             'IT Survey & Audit' => [],
             'Sales Reconciliation' => [],
             'HR Management' => [],
+            'Pension' => [],
             'Case Management (IT Only)' => [],
             'Edit & Void Requests' => [],
             'User & Organization' => [],
