@@ -59,7 +59,7 @@ export function getPermissionCategory(perm: string): string {
         return 'User & Organization';
     }
 
-    if (p.startsWith('password_manager.') || p.includes('password_manager')) {
+    if (p.startsWith('password_manager.') || p.includes('password_manager') || p.startsWith('price_calculator.')) {
         return 'System & General';
     }
 

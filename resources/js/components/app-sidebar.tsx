@@ -15,6 +15,7 @@ import {
     BarChart3,
     Briefcase,
     Building2,
+    Calculator,
     CheckCircle2,
     ClipboardCheck,
     Clock,
@@ -52,7 +53,7 @@ const sections: NavSection[] = [
     {
         label: 'Dashboard',
         icon: LayoutGrid,
-        permission: 'view dashboard',
+        permission: 'view dashboard|edit_request.reports.view|price_calculator.view',
         items: [
             {
                 title: 'Overview',
@@ -65,6 +66,12 @@ const sections: NavSection[] = [
                 href: '/edit-requests/reports',
                 icon: BarChart3,
                 permission: 'edit_request.reports.view',
+            },
+            {
+                title: 'Price Calculator',
+                href: '/price-calculator',
+                icon: Calculator,
+                permission: 'price_calculator.view',
             },
         ],
     },

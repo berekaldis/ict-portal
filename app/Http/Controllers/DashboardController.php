@@ -12,4 +12,9 @@ class DashboardController extends Controller
     {
         return Inertia::render('dashboard');
     }
+
+    public function priceCalculator(): Response
+    {
+        return Inertia::render('price-calculator');
+    }
 }

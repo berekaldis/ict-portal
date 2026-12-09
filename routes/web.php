@@ -55,6 +55,9 @@ Route::middleware('auth')->group(function () {
 
     Route::get('/', [DashboardController::class, 'index'])->name('home');
     Route::get('dashboard', [DashboardController::class, 'index'])->name('dashboard');
+    Route::get('price-calculator', [DashboardController::class, 'priceCalculator'])
+        ->name('price-calculator')
+        ->middleware('can:price_calculator.view');
 
     Route::post('password/update', [PasswordController::class, 'update'])->name('password.update');
     Route::post('password/dismiss', [PasswordController::class, 'dismiss'])->name('password.dismiss');

@@ -61,6 +61,7 @@ class PermissionSeeder extends Seeder
 
         // General & System Integrations
         'view dashboard',
+        'price_calculator.view',
         'manage telegram config',
         'view system logs',
         'company_system.sync',
@@ -162,7 +163,7 @@ class PermissionSeeder extends Seeder
                 'view branches', 'create branches', 'update branches', 'delete branches',
                 'view departments', 'create departments', 'update departments', 'delete departments',
                 'view roles', 'create roles', 'update roles', 'delete roles', 'view permissions',
-                'view dashboard', 'manage telegram config', 'view system logs',
+                'view dashboard', 'price_calculator.view', 'manage telegram config', 'view system logs',
                 'survey.view', 'survey.manage',
                 'hr.view', 'hr.create', 'hr.manage',
                 'password_manager.view', 'password_manager.manage', 'password_manager.reveal',
