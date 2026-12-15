@@ -187,6 +187,9 @@ class KaldisCommunicationController extends Controller
         $pdo = $this->getPdo();
         $config = $this->readConfig();
 
+        // Automatically clean any existing duplicate topic mappings per group
+        $this->deduplicateTopicBindings($pdo);
+
         // Get Stats
         $totalComms = (int) ($pdo->query('SELECT COUNT(*) FROM communications')->fetchColumn() ?: 0);
         $recordedComms = (int) ($pdo->query("SELECT COUNT(*) FROM communications WHERE status = 'recorded'")->fetchColumn() ?: 0);
@@ -376,19 +379,29 @@ class KaldisCommunicationController extends Controller
         }
 
         $result = [];
+        $seen = [];
         foreach ($raw as $key => $val) {
+            $entry = null;
             if (is_array($val) && isset($val['name'])) {
-                $result[] = [
+                $entry = [
                     'name' => trim((string) $val['name']),
                     'department' => trim((string) ($val['department'] ?? 'Operations')),
                     'emoji' => trim((string) ($val['emoji'] ?? '📌')),
                 ];
             } elseif (is_string($key) && is_string($val)) {
-                $result[] = [
+                $entry = [
                     'name' => trim($key),
                     'department' => trim($val),
                     'emoji' => $this->getDefaultEmojiForTopic($key),
                 ];
+            }
+
+            if ($entry !== null && $entry['name'] !== '') {
+                $norm = $this->normalizeTopicName($entry['name']);
+                if (!isset($seen[$norm])) {
+                    $seen[$norm] = true;
+                    $result[] = $entry;
+                }
             }
         }
 
@@ -582,11 +595,71 @@ class KaldisCommunicationController extends Controller
         }
     }
 
+    private function stripTopicEmojis(string $name): string
+    {
+        $clean = preg_replace('/[\x{1F000}-\x{1FAFF}\x{2300}-\x{23FF}\x{2600}-\x{27BF}\x{2B00}-\x{2BFF}\x{FE00}-\x{FE0F}\x{200D}\x{20E3}]/u', '', $name);
+        return trim((string) preg_replace('/\s+/u', ' ', (string) $clean));
+    }
+
     private function normalizeTopicName(string $name): string
     {
-        $clean = preg_replace('/[\x{1F600}-\x{1F64F}\x{1F300}-\x{1F5FF}\x{1F680}-\x{1F6FF}\x{2600}-\x{26FF}\x{2700}-\x{27BF}]/u', '', $name);
-        $clean = preg_replace('/\s+/u', ' ', trim($clean));
-        return strtolower($clean ?: trim($name));
+        $clean = $this->stripTopicEmojis($name);
+        return strtolower($clean !== '' ? $clean : trim($name));
+    }
+
+    private function canonicalGroupKey(string $groupKey): string
+    {
+        if ($groupKey === 'Head Office' || str_starts_with($groupKey, 'ho:')) {
+            return 'Head Office';
+        }
+        return $groupKey;
+    }
+
+    private function findExistingTopicBinding(PDO $pdo, string $groupKey, string $normalizedTopic): ?array
+    {
+        $targetCanonical = $this->canonicalGroupKey($groupKey);
+        $stmt = $pdo->query('SELECT group_key, thread_id, topic_name, department, updated_at FROM topic_bindings ORDER BY updated_at DESC, thread_id DESC');
+        $rows = $stmt->fetchAll() ?: [];
+
+        foreach ($rows as $row) {
+            if ($this->canonicalGroupKey((string) $row['group_key']) !== $targetCanonical) {
+                continue;
+            }
+            if ($this->normalizeTopicName((string) $row['topic_name']) === $normalizedTopic) {
+                return $row;
+            }
+        }
+
+        return null;
+    }
+
+    private function deduplicateTopicBindings(PDO $pdo): int
+    {
+        $stmt = $pdo->query('SELECT group_key, thread_id, topic_name FROM topic_bindings ORDER BY updated_at DESC, thread_id DESC');
+        $rows = $stmt->fetchAll() ?: [];
+
+        $seen = [];
+        $removed = 0;
+        $delStmt = $pdo->prepare('DELETE FROM topic_bindings WHERE group_key = :group_key AND thread_id = :thread_id');
+
+        foreach ($rows as $row) {
+            $canonGroup = $this->canonicalGroupKey((string) $row['group_key']);
+            $normTopic = $this->normalizeTopicName((string) $row['topic_name']);
+            $key = $canonGroup . '::' . $normTopic;
+
+            if (isset($seen[$key])) {
+                $delStmt->execute([
+                    ':group_key' => $row['group_key'],
+                    ':thread_id' => (int) $row['thread_id'],
+                ]);
+                $removed++;
+                continue;
+            }
+
+            $seen[$key] = true;
+        }
+
+        return $removed;
     }
 
     private function getTopicEmojis(): array
@@ -615,23 +688,19 @@ class KaldisCommunicationController extends Controller
         $botToken = trim($config['bot_token'] ?? '');
         $now = gmdate('Y-m-d\TH:i:s\Z');
 
+        $this->deduplicateTopicBindings($pdo);
+
         $rawTopic = trim($validated['topic_name']);
         $normalizedTopic = $this->normalizeTopicName($rawTopic);
         $groupKey = $validated['group_key'];
         $threadId = !empty($validated['thread_id']) ? (int) $validated['thread_id'] : 0;
 
-        // Check for duplicate topic in same group
-        $bindingsStmt = $pdo->prepare('SELECT thread_id, topic_name FROM topic_bindings WHERE group_key = :group_key');
-        $bindingsStmt->execute([':group_key' => $groupKey]);
-        $existingBindings = $bindingsStmt->fetchAll() ?: [];
-
-        foreach ($existingBindings as $b) {
-            $existingNorm = $this->normalizeTopicName($b['topic_name']);
-            if ($existingNorm === $normalizedTopic && (int) $b['thread_id'] !== $threadId) {
-                return redirect()->back()->withErrors([
-                    'topic_name' => "Duplicate Topic Error: A topic named '{$rawTopic}' already exists in {$groupKey} Group!"
-                ]);
-            }
+        // Check for duplicate topic in same group (including emoji/case/HO alias variants)
+        $existingBinding = $this->findExistingTopicBinding($pdo, $groupKey, $normalizedTopic);
+        if ($existingBinding && (int) $existingBinding['thread_id'] !== $threadId) {
+            return redirect()->back()->withErrors([
+                'topic_name' => "Duplicate Topic Error: A topic named '{$rawTopic}' already exists in {$groupKey} Group!"
+            ]);
         }
 
         // Determine Chat ID
@@ -647,7 +716,7 @@ class KaldisCommunicationController extends Controller
         $topicEmojis = $this->getTopicEmojis();
         $emoji = !empty($validated['emoji']) ? trim($validated['emoji']) : ($topicEmojis[$rawTopic] ?? '📌');
         
-        $cleanTopicName = trim(preg_replace('/[\x{1F600}-\x{1F64F}\x{1F300}-\x{1F5FF}\x{1F680}-\x{1F6FF}\x{2600}-\x{26FF}\x{2700}-\x{27BF}]/u', '', $rawTopic));
+        $cleanTopicName = $this->stripTopicEmojis($rawTopic);
         if (empty($cleanTopicName)) {
             $cleanTopicName = $rawTopic;
         }
@@ -771,21 +840,15 @@ class KaldisCommunicationController extends Controller
         $threadId = (int) $validated['thread_id'];
         $groupKey = $validated['group_key'];
 
-        // Check for duplicate topic in same group
-        $bindingsStmt = $pdo->prepare('SELECT thread_id, topic_name FROM topic_bindings WHERE group_key = :group_key');
-        $bindingsStmt->execute([':group_key' => $groupKey]);
-        $existingBindings = $bindingsStmt->fetchAll() ?: [];
-
-        foreach ($existingBindings as $b) {
-            $existingNorm = $this->normalizeTopicName($b['topic_name']);
-            if ($existingNorm === $normalizedTopic && (int) $b['thread_id'] !== $threadId) {
-                return redirect()->back()->withErrors([
-                    'topic_name' => "Duplicate Topic Error: Cannot rename topic to '{$rawTopic}' because a topic with this name already exists in {$groupKey} Group!"
-                ]);
-            }
+        // Check for duplicate topic in same group (including emoji/case/HO alias variants)
+        $existingBinding = $this->findExistingTopicBinding($pdo, $groupKey, $normalizedTopic);
+        if ($existingBinding && (int) $existingBinding['thread_id'] !== $threadId) {
+            return redirect()->back()->withErrors([
+                'topic_name' => "Duplicate Topic Error: Cannot rename topic to '{$rawTopic}' because a topic with this name already exists in {$groupKey} Group!"
+            ]);
         }
 
-        $cleanTopicName = trim(preg_replace('/[\x{1F600}-\x{1F64F}\x{1F300}-\x{1F5FF}\x{1F680}-\x{1F6FF}\x{2600}-\x{26FF}\x{2700}-\x{27BF}]/u', '', $rawTopic));
+        $cleanTopicName = $this->stripTopicEmojis($rawTopic);
         if (empty($cleanTopicName)) {
             $cleanTopicName = $rawTopic;
         }
@@ -1385,8 +1448,11 @@ class KaldisCommunicationController extends Controller
 
         $topicEmojis = $this->getTopicEmojis();
         $pdo = $this->getPdo();
+        $this->deduplicateTopicBindings($pdo);
+
         $now = gmdate('Y-m-d\TH:i:s\Z');
         $createdCount = 0;
+        $updatedCount = 0;
         $errors = [];
 
         foreach ($groupsToSync as $groupKey => $chatId) {
@@ -1394,24 +1460,54 @@ class KaldisCommunicationController extends Controller
                 continue;
             }
 
-            // Fetch existing bindings for this group to check normalized duplicates
-            $bindingsStmt = $pdo->prepare('SELECT thread_id, topic_name FROM topic_bindings WHERE group_key = :group_key');
-            $bindingsStmt->execute([':group_key' => $groupKey]);
-            $existingBindings = $bindingsStmt->fetchAll() ?: [];
-            $existingNorms = array_map(fn($b) => $this->normalizeTopicName($b['topic_name']), $existingBindings);
+            $processedNorms = [];
 
             foreach ($defaultTopics as $topicName => $department) {
                 $normTopic = $this->normalizeTopicName($topicName);
+                if (isset($processedNorms[$normTopic])) {
+                    continue;
+                }
+                $processedNorms[$normTopic] = true;
 
-                // Skip creating duplicate topic if it already exists (unless force is requested)
-                if (!$force && in_array($normTopic, $existingNorms, true)) {
+                $cleanTopicName = $this->stripTopicEmojis($topicName) ?: trim($topicName);
+                $emoji = $topicEmojis[$topicName] ?? '📌';
+                $formattedTopicName = "{$emoji} {$cleanTopicName}";
+
+                // Never create a duplicate topic if this topic is already bound in the group
+                $existing = $this->findExistingTopicBinding($pdo, $groupKey, $normTopic);
+                if ($existing !== null) {
+                    if ($force) {
+                        $existingThreadId = (int) $existing['thread_id'];
+                        try {
+                            if ($existingThreadId > 1) {
+                                \Illuminate\Support\Facades\Http::withoutVerifying()->timeout(10)->post("https://api.telegram.org/bot{$botToken}/editForumTopic", [
+                                    'chat_id' => $chatId,
+                                    'message_thread_id' => $existingThreadId,
+                                    'name' => $formattedTopicName,
+                                ]);
+                            }
+
+                            $updStmt = $pdo->prepare(
+                                'UPDATE topic_bindings
+                                 SET topic_name = :topic_name, department = :department, updated_at = :updated_at
+                                 WHERE group_key = :group_key AND thread_id = :thread_id'
+                            );
+                            $updStmt->execute([
+                                ':topic_name' => $cleanTopicName,
+                                ':department' => $department,
+                                ':updated_at' => $now,
+                                ':group_key' => $existing['group_key'],
+                                ':thread_id' => $existingThreadId,
+                            ]);
+                            $updatedCount++;
+                        } catch (\Throwable $e) {
+                            $errors[] = "[{$groupKey}] '{$cleanTopicName}' update: " . $e->getMessage();
+                        }
+                    }
                     continue;
                 }
 
-                $emoji = $topicEmojis[$topicName] ?? '📌';
-                $formattedTopicName = "{$emoji} {$topicName}";
-
-                // Call Telegram API createForumTopic
+                // Call Telegram API createForumTopic only when missing
                 try {
                     $response = \Illuminate\Support\Facades\Http::withoutVerifying()->timeout(10)->post("https://api.telegram.org/bot{$botToken}/createForumTopic", [
                         'chat_id' => $chatId,
@@ -1449,11 +1545,11 @@ class KaldisCommunicationController extends Controller
 
                         // Post initial welcome message into thread so Telegram lists topic in group UI
                         try {
-                            $cmdSlug = strtolower(str_replace([' ', '&'], '', $topicName));
+                            $cmdSlug = strtolower(str_replace([' ', '&'], '', $cleanTopicName));
                             \Illuminate\Support\Facades\Http::withoutVerifying()->timeout(10)->post("https://api.telegram.org/bot{$botToken}/sendMessage", [
                                 'chat_id' => $chatId,
                                 'message_thread_id' => $threadId,
-                                'text' => "{$emoji} <b>{$topicName} Topic</b>\nHO Department: <b>{$department}</b>\n\n<i>Official KALDIS Communication Topic active. Members can use command <code>/{$cmdSlug}</code> or <code>/topics</code> to jump here.</i>",
+                                'text' => "{$emoji} <b>{$cleanTopicName} Topic</b>\nHO Department: <b>{$department}</b>\n\n<i>Official KALDIS Communication Topic active. Members can use command <code>/{$cmdSlug}</code> or <code>/topics</code> to jump here.</i>",
                                 'parse_mode' => 'HTML',
                             ]);
                         } catch (\Throwable $e) {
@@ -1473,7 +1569,7 @@ class KaldisCommunicationController extends Controller
                         $insertStmt->execute([
                             ':group_key' => $groupKey,
                             ':thread_id' => $threadId,
-                            ':topic_name' => $topicName,
+                            ':topic_name' => $cleanTopicName,
                             ':department' => $department,
                             ':created_at' => $now,
                             ':updated_at' => $now,
@@ -1485,10 +1581,10 @@ class KaldisCommunicationController extends Controller
                         if (str_contains($errorDesc, 'upgraded to a supergroup')) {
                             $errorDesc = "Group was upgraded to a supergroup. Please update Group Chat ID in Bot Configuration to your new Supergroup Chat ID starting with -100.";
                         }
-                        $errors[] = "[{$groupKey}] '{$topicName}': {$errorDesc}";
+                        $errors[] = "[{$groupKey}] '{$cleanTopicName}': {$errorDesc}";
                     }
                 } catch (\Throwable $e) {
-                    $errors[] = "[{$groupKey}] '{$topicName}': " . $e->getMessage();
+                    $errors[] = "[{$groupKey}] '{$cleanTopicName}': " . $e->getMessage();
                 }
             }
         }
@@ -1498,8 +1594,15 @@ class KaldisCommunicationController extends Controller
             $this->registerCommandsToTelegram($botToken);
         }
 
-        if ($createdCount > 0) {
-            $msg = "Successfully created and synced {$createdCount} forum topics with custom emojis across your Telegram groups!";
+        if ($createdCount > 0 || $updatedCount > 0) {
+            $parts = [];
+            if ($createdCount > 0) {
+                $parts[] = "created {$createdCount} missing topic(s)";
+            }
+            if ($updatedCount > 0) {
+                $parts[] = "updated {$updatedCount} existing topic(s)";
+            }
+            $msg = 'Successfully ' . implode(' and ', $parts) . ' across your Telegram groups (no duplicates created)!';
             if (count($errors) > 0) {
                 $msg .= " (" . count($errors) . " errors: " . implode(', ', array_slice($errors, 0, 2)) . ")";
             }
@@ -1510,7 +1613,7 @@ class KaldisCommunicationController extends Controller
             return redirect()->back()->withErrors(['sync' => implode(" | ", array_slice($errors, 0, 3))]);
         }
 
-        return redirect()->back()->with('info', 'All topics are already bound. Use "Force Sync with Emojis" to recreate missing ones.');
+        return redirect()->back()->with('info', 'All topics are already synced with no duplicates.');
     }
 
     public function bulkDeleteBindings(Request $request): RedirectResponse
@@ -1750,16 +1853,20 @@ class KaldisCommunicationController extends Controller
         $createInGroups = $request->has('create_in_groups') ? $request->boolean('create_in_groups') : true;
         if ($createInGroups && !empty($botToken)) {
             $pdo = $this->getPdo();
-            $formattedTopicName = "{$newTopic['emoji']} {$newTopic['name']}";
+            $this->deduplicateTopicBindings($pdo);
+            $cleanNewTopicName = $this->stripTopicEmojis($newTopic['name']) ?: $newTopic['name'];
+            $formattedTopicName = "{$newTopic['emoji']} {$cleanNewTopicName}";
             $groups = array_filter(array_merge($rawConfig['region_groups'] ?? [], $rawConfig['groups'] ?? []));
+            $seenChatIds = [];
 
             foreach ($groups as $groupKey => $chatId) {
                 $chatId = (int) $chatId;
-                if ($chatId === 0) continue;
+                if ($chatId === 0 || isset($seenChatIds[$chatId])) continue;
+                $seenChatIds[$chatId] = true;
 
-                $checkStmt = $pdo->prepare('SELECT COUNT(*) FROM topic_bindings WHERE group_key = ? AND LOWER(TRIM(topic_name)) = ?');
-                $checkStmt->execute([$groupKey, $normName]);
-                if ((int) $checkStmt->fetchColumn() > 0) continue;
+                if ($this->findExistingTopicBinding($pdo, (string) $groupKey, $normName) !== null) {
+                    continue;
+                }
 
                 try {
                     $resp = \Illuminate\Support\Facades\Http::withoutVerifying()->timeout(10)->post("https://api.telegram.org/bot{$botToken}/createForumTopic", [
@@ -1770,8 +1877,15 @@ class KaldisCommunicationController extends Controller
                     if (($data['ok'] ?? false) && isset($data['result']['message_thread_id'])) {
                         $threadId = (int) $data['result']['message_thread_id'];
                         $now = gmdate('c');
-                        $ins = $pdo->prepare('INSERT INTO topic_bindings (group_key, thread_id, topic_name, department, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)');
-                        $ins->execute([$groupKey, $threadId, $newTopic['name'], $newTopic['department'], $now, $now]);
+                        $ins = $pdo->prepare(
+                            'INSERT INTO topic_bindings (group_key, thread_id, topic_name, department, created_at, updated_at)
+                             VALUES (?, ?, ?, ?, ?, ?)
+                             ON CONFLICT(group_key, thread_id) DO UPDATE SET
+                                 topic_name = excluded.topic_name,
+                                 department = excluded.department,
+                                 updated_at = excluded.updated_at'
+                        );
+                        $ins->execute([$groupKey, $threadId, $cleanNewTopicName, $newTopic['department'], $now, $now]);
                         $createdInGroups++;
                     }
                 } catch (\Throwable $e) {}

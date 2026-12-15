@@ -5,9 +5,12 @@ namespace App\Http\Controllers;
 use App\Models\Branch;
 use App\Models\Department;
 use App\Models\TelegramGroup;
+use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -20,6 +23,8 @@ class TelecomTelegramGroupController extends Controller
 
     public function index(Request $request): Response
     {
+        $this->ensureTelegramGroupsSchema();
+
         $query = TelegramGroup::query()
             ->with(['branch', 'department', 'creator:id,name']);
 
@@ -76,6 +81,8 @@ class TelecomTelegramGroupController extends Controller
 
     public function create(): Response
     {
+        $this->ensureTelegramGroupsSchema();
+
         return Inertia::render('telecom/telegram-groups/Create', [
             'branches'    => Branch::where('is_active', true)->orderBy('branch_name')->get(),
             'departments' => Department::where('is_active', true)->orderBy('name')->get(['id', 'name']),
@@ -87,6 +94,8 @@ class TelecomTelegramGroupController extends Controller
 
     public function store(Request $request): RedirectResponse
     {
+        $this->ensureTelegramGroupsSchema();
+
         $validated = $request->validate([
             'name'          => 'required|string|max:255',
             'chat_id'       => 'nullable|string|max:100|unique:telegram_groups,chat_id',
@@ -119,6 +128,8 @@ class TelecomTelegramGroupController extends Controller
 
     public function edit(TelegramGroup $telegramGroup): Response
     {
+        $this->ensureTelegramGroupsSchema();
+
         return Inertia::render('telecom/telegram-groups/Edit', [
             'group'       => $telegramGroup->load(['branch', 'department']),
             'branches'    => Branch::where('is_active', true)->orderBy('branch_name')->get(),
@@ -131,6 +142,8 @@ class TelecomTelegramGroupController extends Controller
 
     public function update(Request $request, TelegramGroup $telegramGroup): RedirectResponse
     {
+        $this->ensureTelegramGroupsSchema();
+
         $validated = $request->validate([
             'name'          => 'required|string|max:255',
             'chat_id'       => 'nullable|string|max:100|unique:telegram_groups,chat_id,' . $telegramGroup->id,
@@ -175,6 +188,8 @@ class TelecomTelegramGroupController extends Controller
 
     public function generateLink(Request $request, TelegramGroup $telegramGroup): RedirectResponse
     {
+        $this->ensureTelegramGroupsSchema();
+
         $request->validate([
             'invite_link' => 'required|url|max:500',
         ]);
@@ -210,6 +225,147 @@ class TelecomTelegramGroupController extends Controller
             }
         } catch (\Throwable $e) {
             // Log or ignore QR generation errors safely
+        }
+    }
+
+    /**
+     * Ensure legacy production telegram_groups tables have the Telecom columns
+     * even when deployment runs without CLI migration access.
+     */
+    private function ensureTelegramGroupsSchema(): void
+    {
+        static $checked = false;
+        if ($checked) {
+            return;
+        }
+        $checked = true;
+
+        if (!Schema::hasTable('telegram_groups')) {
+            return;
+        }
+
+        $requiredColumns = [
+            'name',
+            'chat_id',
+            'group_type',
+            'category',
+            'purpose',
+            'description',
+            'branch_id',
+            'department_id',
+            'managed_by',
+            'created_by',
+            'status',
+            'invite_link',
+            'qr_code_path',
+            'is_public',
+            'member_count',
+            'link_generated_at',
+            'notes',
+            'ticket_id',
+        ];
+
+        $needsAlter = false;
+        foreach ($requiredColumns as $col) {
+            if (!Schema::hasColumn('telegram_groups', $col)) {
+                $needsAlter = true;
+                break;
+            }
+        }
+
+        if (!$needsAlter) {
+            return;
+        }
+
+        Schema::table('telegram_groups', function (Blueprint $table) {
+            if (!Schema::hasColumn('telegram_groups', 'name')) {
+                $table->string('name')->nullable()->after('id');
+            }
+            if (!Schema::hasColumn('telegram_groups', 'chat_id')) {
+                $table->string('chat_id', 100)->nullable()->unique()->after('name');
+            }
+            if (!Schema::hasColumn('telegram_groups', 'group_type')) {
+                $table->string('group_type', 50)->default('Supergroup')->after('username');
+            }
+            if (!Schema::hasColumn('telegram_groups', 'category')) {
+                $table->string('category', 100)->nullable()->after('group_type');
+            }
+            if (!Schema::hasColumn('telegram_groups', 'purpose')) {
+                $table->string('purpose', 255)->nullable()->after('category');
+            }
+            if (!Schema::hasColumn('telegram_groups', 'description')) {
+                $table->text('description')->nullable()->after('purpose');
+            }
+            if (!Schema::hasColumn('telegram_groups', 'branch_id')) {
+                $table->unsignedBigInteger('branch_id')->nullable()->after('description');
+            }
+            if (!Schema::hasColumn('telegram_groups', 'department_id')) {
+                $table->unsignedBigInteger('department_id')->nullable()->after('branch_id');
+            }
+            if (!Schema::hasColumn('telegram_groups', 'managed_by')) {
+                $table->string('managed_by', 255)->nullable()->after('department_id');
+            }
+            if (!Schema::hasColumn('telegram_groups', 'created_by')) {
+                $table->unsignedBigInteger('created_by')->nullable()->after('managed_by');
+            }
+            if (!Schema::hasColumn('telegram_groups', 'status')) {
+                $table->string('status', 50)->default('Active')->after('created_by');
+            }
+            if (!Schema::hasColumn('telegram_groups', 'invite_link')) {
+                $table->string('invite_link', 500)->nullable()->after('status');
+            }
+            if (!Schema::hasColumn('telegram_groups', 'qr_code_path')) {
+                $table->string('qr_code_path', 255)->nullable()->after('invite_link');
+            }
+            if (!Schema::hasColumn('telegram_groups', 'is_public')) {
+                $table->boolean('is_public')->default(false)->after('qr_code_path');
+            }
+            if (!Schema::hasColumn('telegram_groups', 'member_count')) {
+                $table->integer('member_count')->nullable()->after('is_public');
+            }
+            if (!Schema::hasColumn('telegram_groups', 'link_generated_at')) {
+                $table->dateTime('link_generated_at')->nullable()->after('member_count');
+            }
+            if (!Schema::hasColumn('telegram_groups', 'notes')) {
+                $table->text('notes')->nullable()->after('link_generated_at');
+            }
+            if (!Schema::hasColumn('telegram_groups', 'ticket_id')) {
+                $table->unsignedBigInteger('ticket_id')->nullable()->after('notes');
+            }
+        });
+
+        try {
+            Schema::table('telegram_groups', function (Blueprint $table) {
+                if (Schema::hasColumn('telegram_groups', 'title')) {
+                    $table->string('title')->nullable()->change();
+                }
+                if (Schema::hasColumn('telegram_groups', 'department')) {
+                    $table->string('department')->nullable()->change();
+                }
+                if (Schema::hasColumn('telegram_groups', 'telegram_chat_id')) {
+                    $table->bigInteger('telegram_chat_id')->nullable()->change();
+                }
+            });
+        } catch (\Throwable $e) {
+            // Ignore if already nullable
+        }
+
+        // Backfill name & chat_id from legacy columns so existing rows display cleanly
+        try {
+            if (Schema::hasColumn('telegram_groups', 'title')) {
+                DB::table('telegram_groups')
+                    ->whereNull('name')
+                    ->whereNotNull('title')
+                    ->update(['name' => DB::raw('`title`')]);
+            }
+            if (Schema::hasColumn('telegram_groups', 'telegram_chat_id')) {
+                DB::table('telegram_groups')
+                    ->whereNull('chat_id')
+                    ->whereNotNull('telegram_chat_id')
+                    ->update(['chat_id' => DB::raw('CAST(`telegram_chat_id` AS CHAR)')]);
+            }
+        } catch (\Throwable $e) {
+            // Ignore backfill errors
         }
     }
 }

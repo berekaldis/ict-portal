@@ -1275,7 +1275,7 @@ export default function KaldisCommunicationPage({
                                                         onClick={() => handleSyncTopics(true, groupKeyName)}
                                                         disabled={isSyncingTopics}
                                                         className="h-8 text-xs gap-1.5"
-                                                        title="Force re-creation with custom Emojis and post welcome message"
+                                                        title="Update existing topic emojis/names and create missing topics without duplicating"
                                                     >
                                                         <RefreshCw className="h-3.5 w-3.5" />
                                                         Force Sync
@@ -1482,7 +1482,7 @@ export default function KaldisCommunicationPage({
                                             size="sm"
                                             variant="outline"
                                             className="h-8 text-xs gap-1.5"
-                                            onClick={handleSyncTopics}
+                                            onClick={() => handleSyncTopics(false, 'all')}
                                             disabled={isSyncingTopics}
                                         >
                                             <RefreshCw className={`h-3.5 w-3.5 text-indigo-600 ${isSyncingTopics ? 'animate-spin' : ''}`} />
