@@ -29,6 +29,7 @@ import {
     LayoutGrid,
     Lock,
     MessageSquare,
+    PenTool,
     Phone,
     PlusCircle,
     Printer,
@@ -318,6 +319,20 @@ const sections: NavSection[] = [
                 href: '/pension/print',
                 icon: Printer,
                 permission: 'pension.print|pension.view',
+            },
+        ],
+    },
+    // =========================================================
+    // SIGN / AI SIGNATURE EXTRACTOR
+    // =========================================================
+    {
+        label: 'Sign',
+        icon: PenTool,
+        items: [
+            {
+                title: 'Signature Extractor',
+                href: '/sign',
+                icon: PenTool,
             },
         ],
     },

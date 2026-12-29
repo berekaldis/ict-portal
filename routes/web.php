@@ -20,6 +20,7 @@ use App\Http\Controllers\Hr\HrSettingController;
 use App\Http\Controllers\Pension\PensionController;
 use App\Http\Controllers\PermissionController;
 use App\Http\Controllers\RoleController;
+use App\Http\Controllers\SignatureController;
 use App\Http\Controllers\SurveyController;
 use App\Http\Controllers\ItSurveyController;
 use App\Http\Controllers\Sales\SalesCaseController;
@@ -215,6 +216,18 @@ Route::middleware('auth')->group(function () {
         Route::get('/print', [PensionController::class, 'printDocument'])->name('print')->middleware('permission:pension.print|pension.view');
         Route::post('/saved/bulk-delete', [PensionController::class, 'bulkDestroy'])->name('bulk-destroy')->middleware('can:pension.delete');
         Route::delete('/saved/{id}', [PensionController::class, 'destroy'])->name('destroy')->whereNumber('id')->middleware('can:pension.delete');
+    });
+
+    // ============================================================
+    // SIGN / AI SIGNATURE EXTRACTOR
+    // ============================================================
+    Route::get('/sign', [SignatureController::class, 'page'])->name('sign.index');
+    Route::get('/sign/workspace', [SignatureController::class, 'index'])->name('sign.workspace');
+    Route::prefix('signatures')->name('signatures.')->group(function () {
+        Route::get('/', [SignatureController::class, 'list'])->name('list');
+        Route::post('/', [SignatureController::class, 'store'])->name('store');
+        Route::get('/{signature}/download', [SignatureController::class, 'download'])->name('download');
+        Route::delete('/{signature}', [SignatureController::class, 'destroy'])->name('destroy');
     });
 
     // ============================================================
