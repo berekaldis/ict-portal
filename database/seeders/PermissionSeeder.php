@@ -120,6 +120,12 @@ class PermissionSeeder extends Seeder
         'password_manager.view',
         'password_manager.manage',
         'password_manager.reveal',
+
+        // E-Invoice Module (CRUD)
+        'einvoice.view',
+        'einvoice.create',
+        'einvoice.edit',
+        'einvoice.delete',
     ];
 
     public function run(): void
@@ -167,6 +173,7 @@ class PermissionSeeder extends Seeder
                 'survey.view', 'survey.manage',
                 'hr.view', 'hr.create', 'hr.manage',
                 'password_manager.view', 'password_manager.manage', 'password_manager.reveal',
+                'einvoice.view', 'einvoice.create', 'einvoice.edit', 'einvoice.delete',
             ],
 
             'IT Staff' => [
@@ -176,6 +183,7 @@ class PermissionSeeder extends Seeder
                 'edit_request.view', 'edit_request.view.all', 'edit_request.mark_done',
                 'view dashboard',
                 'survey.view', 'hr.view',
+                'einvoice.view', 'einvoice.create', 'einvoice.edit', 'einvoice.delete',
             ],
 
             'Finance Manager' => [

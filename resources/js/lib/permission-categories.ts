@@ -9,6 +9,7 @@ export const CATEGORY_ORDER = [
     'Sales Reconciliation',
     'HR Management',
     'Pension',
+    'E-Invoice',
     'Case Management (IT Only)',
     'Edit & Void Requests',
     'User & Organization',
@@ -43,6 +44,10 @@ export function getPermissionCategory(perm: string): string {
         return 'Pension';
     }
 
+    if (p.startsWith('einvoice.') || p.includes('einvoice')) {
+        return 'E-Invoice';
+    }
+
     if (p.startsWith('case.')) {
         return 'Case Management (IT Only)';
     }
@@ -74,6 +79,7 @@ export function groupPermissionsList(permissions: string[]): GroupedPermissions 
         'Sales Reconciliation': [],
         'HR Management': [],
         'Pension': [],
+        'E-Invoice': [],
         'Case Management (IT Only)': [],
         'Edit & Void Requests': [],
         'User & Organization': [],

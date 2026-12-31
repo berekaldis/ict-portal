@@ -20,6 +20,8 @@ import {
     ClipboardCheck,
     Clock,
     DollarSign,
+    FileBadge,
+    FileCheck2,
     FileText,
     GraduationCap,
     HardDrive,
@@ -319,6 +321,28 @@ const sections: NavSection[] = [
                 href: '/pension/print',
                 icon: Printer,
                 permission: 'pension.print|pension.view',
+            },
+        ],
+    },
+    // =========================================================
+    // E-INVOICE MODULE
+    // =========================================================
+    {
+        label: 'E-Invoice',
+        icon: FileBadge,
+        permission: 'einvoice.view|einvoice.create|einvoice.edit|einvoice.delete',
+        items: [
+            {
+                title: 'Establishments & Files',
+                href: '/e-invoice',
+                icon: Building2,
+                permission: 'einvoice.view',
+            },
+            {
+                title: 'Certificate Request Form',
+                href: '/e-invoice/certificate-request',
+                icon: FileCheck2,
+                permission: 'einvoice.view',
             },
         ],
     },

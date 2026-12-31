@@ -136,6 +136,11 @@ export function isRouteActive(itemHref: string, currentUrl: string): boolean {
         return false;
     }
 
+    // 6c. Disallow /e-invoice from matching /e-invoice/certificate-request
+    if (targetPath === '/e-invoice' && currentPath.startsWith('/e-invoice/certificate-request')) {
+        return false;
+    }
+
     // 7. Exact path match
     if (currentPath === targetPath) return true;
 

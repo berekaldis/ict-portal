@@ -32,6 +32,10 @@ class PermissionCategoryHelper
             return 'Pension';
         }
 
+        if (str_starts_with($perm, 'einvoice.') || str_contains($perm, 'einvoice')) {
+            return 'E-Invoice';
+        }
+
         if (str_starts_with($perm, 'case.')) {
             return 'Case Management (IT Only)';
         }
@@ -60,6 +64,7 @@ class PermissionCategoryHelper
             'Sales Reconciliation' => [],
             'HR Management' => [],
             'Pension' => [],
+            'E-Invoice' => [],
             'Case Management (IT Only)' => [],
             'Edit & Void Requests' => [],
             'User & Organization' => [],

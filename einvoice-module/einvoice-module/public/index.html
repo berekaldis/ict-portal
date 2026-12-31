@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<html lang="am"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>E-Invoice</title><link rel="stylesheet" href="einvoice.css">
+<style>
+body{margin:0;background:#fbf8f4;display:flex;min-height:100vh}
+nav{width:200px;flex:none;background:#35271f;padding:20px 12px;font:15px Arial,sans-serif}
+nav a{display:block;color:#fff;text-decoration:none;padding:10px 12px;border-radius:6px}nav a[aria-current]{background:#754625}
+main{flex:1;min-width:0;padding:24px}
+@media(max-width:760px){body{display:block}nav{width:auto;padding:8px}main{padding:16px}}
+</style></head><body>
+<!-- ይህ Navigation ለሙከራ ነው፤ በሲስተማችሁ ሜኑ ውስጥ አንዱን <a> ብቻ ይጨምሩ -->
+<nav aria-label="ዋና ሜኑ"><a href="#e-invoice" aria-current="page">E-Invoice</a></nav>
+<main id="e-invoice"></main>
+<script src="validate.js"></script><script src="einvoice.js"></script>
+<script>EInvoice.mount(document.getElementById('e-invoice'));</script>
+</body></html>

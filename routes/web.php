@@ -10,6 +10,7 @@ use App\Http\Controllers\Case\CaseController;
 use App\Http\Controllers\Case\CaseSettingController;
 use App\Http\Controllers\Case\CaseTypeController;
 use App\Http\Controllers\DashboardController;
+use App\Http\Controllers\EInvoiceController;
 use App\Http\Controllers\EditRequest\EditRequestController;
 use App\Http\Controllers\EditRequest\EditRequestReportController;
 use App\Http\Controllers\Hr\HrDashboardController;
@@ -336,6 +337,44 @@ Route::middleware('auth')->group(function () {
 
     Route::resource('roles', RoleController::class);
     Route::get('permissions', [PermissionController::class, 'index'])->name('permissions.index');
+
+    // ============================================================
+    // E-INVOICE MODULE (ESTABLISHMENTS, 4-FILE UPLOADS & CERTIFICATE REQUEST FORM)
+    // ============================================================
+    Route::prefix('e-invoice')->name('einvoice.')->middleware('can:einvoice.view')->group(function () {
+        Route::get('/', [EInvoiceController::class, 'index'])->name('index');
+        Route::get('/certificate-request', [EInvoiceController::class, 'certificateRequest'])->name('certificate-request');
+        Route::post('/certificate-request/defaults', [EInvoiceController::class, 'saveCertificateDefaults'])
+            ->name('certificate-request.defaults')
+            ->middleware('permission:einvoice.create|einvoice.edit');
+
+        Route::post('/establishments', [EInvoiceController::class, 'store'])
+            ->name('store')
+            ->middleware('can:einvoice.create');
+        Route::put('/establishments/{id}', [EInvoiceController::class, 'update'])
+            ->name('update')
+            ->middleware('can:einvoice.edit')
+            ->whereNumber('id');
+        Route::delete('/establishments/{id}', [EInvoiceController::class, 'destroy'])
+            ->name('destroy')
+            ->middleware('can:einvoice.delete')
+            ->whereNumber('id');
+        Route::post('/establishments/{id}/restore', [EInvoiceController::class, 'restore'])
+            ->name('restore')
+            ->middleware('can:einvoice.edit')
+            ->whereNumber('id');
+
+        Route::post('/files', [EInvoiceController::class, 'uploadFile'])
+            ->name('files.upload')
+            ->middleware('permission:einvoice.create|einvoice.edit');
+        Route::get('/files/{id}/download', [EInvoiceController::class, 'downloadFile'])
+            ->name('files.download')
+            ->whereNumber('id');
+        Route::delete('/files/{id}', [EInvoiceController::class, 'deleteFile'])
+            ->name('files.delete')
+            ->middleware('permission:einvoice.delete|einvoice.edit')
+            ->whereNumber('id');
+    });
 
     // ============================================================
     // SYSTEM ADMINISTRATION: PASSWORD & CREDENTIAL MANAGER
