@@ -187,6 +187,7 @@ Route::middleware('auth')->group(function () {
         // Qualification Records
         Route::get('/qualifications', [HrQualificationController::class, 'index'])->name('qualifications.index');
         Route::post('/qualifications', [HrQualificationController::class, 'store'])->name('qualifications.store');
+        Route::post('/qualifications/reject', [HrQualificationController::class, 'reject'])->name('qualifications.reject');
         Route::put('/qualifications/{id}/status', [HrQualificationController::class, 'updateStatus'])->name('qualifications.status');
         Route::get('/qualifications/{id}/letter', [HrQualificationController::class, 'letter'])->name('qualifications.letter');
         Route::delete('/qualifications/{id}', [HrQualificationController::class, 'destroy'])->name('qualifications.destroy');
@@ -194,6 +195,8 @@ Route::middleware('auth')->group(function () {
         // Recruitment Placement
         Route::get('/recruitments', [HrRecruitmentController::class, 'index'])->name('recruitments.index');
         Route::post('/recruitments', [HrRecruitmentController::class, 'store'])->name('recruitments.store');
+        Route::put('/recruitments/{id}', [HrRecruitmentController::class, 'update'])->name('recruitments.update');
+        Route::post('/recruitments/reject', [HrRecruitmentController::class, 'reject'])->name('recruitments.reject');
         Route::get('/recruitments/{id}/letter', [HrRecruitmentController::class, 'letter'])->name('recruitments.letter');
         Route::delete('/recruitments/{id}', [HrRecruitmentController::class, 'destroy'])->name('recruitments.destroy');
 
@@ -222,13 +225,15 @@ Route::middleware('auth')->group(function () {
     // ============================================================
     // SIGN / AI SIGNATURE EXTRACTOR
     // ============================================================
-    Route::get('/sign', [SignatureController::class, 'page'])->name('sign.index');
-    Route::get('/sign/workspace', [SignatureController::class, 'index'])->name('sign.workspace');
-    Route::prefix('signatures')->name('signatures.')->group(function () {
-        Route::get('/', [SignatureController::class, 'list'])->name('list');
-        Route::post('/', [SignatureController::class, 'store'])->name('store');
-        Route::get('/{signature}/download', [SignatureController::class, 'download'])->name('download');
-        Route::delete('/{signature}', [SignatureController::class, 'destroy'])->name('destroy');
+    Route::middleware('can:sign.view')->group(function () {
+        Route::get('/sign', [SignatureController::class, 'page'])->name('sign.index');
+        Route::get('/sign/workspace', [SignatureController::class, 'index'])->name('sign.workspace');
+        Route::prefix('signatures')->name('signatures.')->group(function () {
+            Route::get('/', [SignatureController::class, 'list'])->name('list');
+            Route::post('/', [SignatureController::class, 'store'])->name('store');
+            Route::get('/{signature}/download', [SignatureController::class, 'download'])->name('download');
+            Route::delete('/{signature}', [SignatureController::class, 'destroy'])->name('destroy');
+        });
     });
 
     // ============================================================

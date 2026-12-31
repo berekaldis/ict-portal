@@ -36,6 +36,10 @@ class PermissionCategoryHelper
             return 'E-Invoice';
         }
 
+        if (str_starts_with($perm, 'sign.')) {
+            return 'Sign';
+        }
+
         if (str_starts_with($perm, 'case.')) {
             return 'Case Management (IT Only)';
         }
@@ -65,6 +69,7 @@ class PermissionCategoryHelper
             'HR Management' => [],
             'Pension' => [],
             'E-Invoice' => [],
+            'Sign' => [],
             'Case Management (IT Only)' => [],
             'Edit & Void Requests' => [],
             'User & Organization' => [],

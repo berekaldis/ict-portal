@@ -12,6 +12,7 @@ import {
     ArrowLeft,
     Briefcase,
     Filter,
+    Pencil,
     Plus,
     Printer,
     Search,
@@ -29,6 +30,8 @@ interface RecruitmentItem {
     assigned_job: string;
     start_date: string;
     qualification_ref_id: string | null;
+    username?: string | null;
+    password?: string | null;
     created_at: string;
 }
 
@@ -59,23 +62,23 @@ export default function RecruitmentIndex({
     const [search, setSearch] = useState(filters.search || '');
     const [createOpen, setCreateOpen] = useState(false);
     const [selectedLetter, setSelectedLetter] = useState<LetterData | null>(null);
+    const [rejectMode, setRejectMode] = useState(false);
+    const [rejectionReason, setRejectionReason] = useState('');
+    const [rejecting, setRejecting] = useState(false);
+    const [editingId, setEditingId] = useState<number | null>(null);
 
-    const { data, setData, post, processing, reset } = useForm({
+    const { data, setData, post, put, processing, reset } = useForm({
         name: '',
         gender: 'አቶ',
-        branch: branches[0] || '',
-        requested_job: jobs[0] || 'Barista',
-        assigned_job: jobs[0] || 'Barista',
+        branch: '',
+        requested_job: '',
+        assigned_job: '',
         start_date: new Date().toISOString().split('T')[0],
         destination: '',
         qualification_ref_id: '',
+        username: '',
+        password: '',
     });
-
-    useEffect(() => {
-        if (!data.branch && branches.length > 0) {
-            setData('branch', branches[0]);
-        }
-    }, [branches]);
 
     const handleSelectQualification = (refId: string) => {
         setData('qualification_ref_id', refId);
@@ -93,14 +96,75 @@ export default function RecruitmentIndex({
         }
     };
 
+    const openEditModal = (item: RecruitmentItem) => {
+        setEditingId(item.id);
+        setRejectMode(false);
+        setRejectionReason('');
+        setData({
+            name: item.name,
+            gender: item.gender,
+            branch: item.branch,
+            requested_job: item.requested_job,
+            assigned_job: item.assigned_job,
+            start_date: item.start_date,
+            destination: '',
+            qualification_ref_id: item.qualification_ref_id || '',
+            username: item.username || '',
+            password: item.password || '',
+        });
+        setCreateOpen(true);
+    };
+
     const handleCreate = (e: React.FormEvent) => {
         e.preventDefault();
+        if (!data.branch || !data.requested_job || !data.assigned_job) {
+            alert('Please select Assigned Branch, Requested Job Position, and Final Assigned Position.');
+            return;
+        }
+        if (editingId !== null) {
+            put(route('hr.recruitments.update', editingId), {
+                onSuccess: () => {
+                    setCreateOpen(false);
+                    setEditingId(null);
+                    reset();
+                },
+            });
+            return;
+        }
         post(route('hr.recruitments.store'), {
             onSuccess: () => {
                 setCreateOpen(false);
                 reset();
             },
         });
+    };
+
+    const handleReject = () => {
+        if (!data.qualification_ref_id) {
+            alert('Please select a Qualified Candidate first to reject.');
+            return;
+        }
+        if (!rejectionReason.trim()) {
+            alert('Rejection reason is mandatory.');
+            return;
+        }
+        setRejecting(true);
+        router.post(
+            route('hr.recruitments.reject'),
+            {
+                qualification_ref_id: data.qualification_ref_id,
+                rejection_reason: rejectionReason.trim(),
+            },
+            {
+                onSuccess: () => {
+                    setRejectMode(false);
+                    setRejectionReason('');
+                    setCreateOpen(false);
+                    reset();
+                },
+                onFinish: () => setRejecting(false),
+            },
+        );
     };
 
     const handleDelete = (id: number) => {
@@ -146,7 +210,17 @@ export default function RecruitmentIndex({
                         </div>
                     </div>
 
-                    <Button onClick={() => setCreateOpen(true)} size="sm" className="h-9 bg-blue-700 hover:bg-blue-800 text-white font-medium">
+                    <Button
+                        onClick={() => {
+                            setEditingId(null);
+                            setRejectMode(false);
+                            setRejectionReason('');
+                            reset();
+                            setCreateOpen(true);
+                        }}
+                        size="sm"
+                        className="h-9 bg-blue-700 hover:bg-blue-800 text-white font-medium"
+                    >
                         <Plus className="h-4 w-4 mr-1.5" /> Confirm Recruitment
                     </Button>
                 </div>
@@ -195,13 +269,15 @@ export default function RecruitmentIndex({
                                     <th className="p-3">Assigned Position</th>
                                     <th className="p-3">Start Date</th>
                                     <th className="p-3">Qualification Ref</th>
+                                    <th className="p-3">User Name</th>
+                                    <th className="p-3">Password</th>
                                     <th className="p-3 text-right">Actions</th>
                                 </tr>
                             </thead>
                             <tbody className="divide-y divide-border/30">
                                 {recruitments.data.length === 0 ? (
                                     <tr>
-                                        <td colSpan={8} className="p-8 text-center text-muted-foreground">
+                                        <td colSpan={10} className="p-8 text-center text-muted-foreground">
                                             No recruitment placement records found.
                                         </td>
                                     </tr>
@@ -217,8 +293,18 @@ export default function RecruitmentIndex({
                                             <td className="p-3 font-semibold text-blue-600">{item.assigned_job}</td>
                                             <td className="p-3 text-muted-foreground">{item.start_date}</td>
                                             <td className="p-3 font-mono text-muted-foreground">{item.qualification_ref_id || '-'}</td>
+                                            <td className="p-3 font-mono text-foreground">{item.username || '-'}</td>
+                                            <td className="p-3 font-mono text-muted-foreground">{item.password || '-'}</td>
                                             <td className="p-3 text-right">
                                                 <div className="flex items-center justify-end gap-1">
+                                                    <Button
+                                                        variant="outline"
+                                                        size="sm"
+                                                        onClick={() => openEditModal(item)}
+                                                        className="h-7 text-[10px] px-2 text-foreground"
+                                                    >
+                                                        <Pencil className="w-3 h-3 mr-1" /> Edit
+                                                    </Button>
                                                     <Button
                                                         variant="outline"
                                                         size="sm"
@@ -275,16 +361,18 @@ export default function RecruitmentIndex({
                     <DialogContent className="max-w-lg">
                         <DialogHeader>
                             <DialogTitle className="text-base font-bold flex items-center gap-2">
-                                <Briefcase className="w-5 h-5 text-blue-600" /> Confirm Permanent Recruitment
+                                <Briefcase className="w-5 h-5 text-blue-600" /> {editingId ? 'Edit Permanent Recruitment' : 'Confirm Permanent Recruitment'}
                             </DialogTitle>
                             <DialogDescription className="text-xs">
-                                Confirm the final permanent job placement and generate the official employment letter.
+                                {editingId
+                                    ? 'Update the permanent job placement details.'
+                                    : 'Confirm the final permanent job placement and generate the official employment letter.'}
                             </DialogDescription>
                         </DialogHeader>
 
                         <form onSubmit={handleCreate} className="space-y-4 pt-2">
                             {/* Link to previous qualification */}
-                            {qualifications.length > 0 && (
+                            {!editingId && qualifications.length > 0 && (
                                 <div className="p-2.5 rounded-lg border border-border/50 bg-muted/20 space-y-1">
                                     <Label className="text-[11px] font-semibold text-muted-foreground">
                                         Import from Qualified Candidate (Optional):
@@ -320,7 +408,7 @@ export default function RecruitmentIndex({
                                     </select>
                                 </div>
                                 <div className="col-span-2">
-                                    <Label className="text-xs font-semibold">Staff Full Name</Label>
+                                    <Label className="text-xs font-semibold">Staff Full Name <span className="text-red-500">*</span></Label>
                                     <Input
                                         placeholder="Full Name..."
                                         value={data.name}
@@ -333,7 +421,7 @@ export default function RecruitmentIndex({
 
                             <div className="grid grid-cols-2 gap-3">
                                 <div className="space-y-1">
-                                    <Label className="text-xs font-semibold">Assigned Branch</Label>
+                                    <Label className="text-xs font-semibold">Assigned Branch <span className="text-red-500">*</span></Label>
                                     <SearchableSelect
                                         options={branches}
                                         value={data.branch}
@@ -344,7 +432,7 @@ export default function RecruitmentIndex({
                                     />
                                 </div>
                                 <div>
-                                    <Label className="text-xs font-semibold">Effective Start Date</Label>
+                                    <Label className="text-xs font-semibold">Effective Start Date <span className="text-red-500">*</span></Label>
                                     <Input
                                         type="date"
                                         value={data.start_date}
@@ -356,38 +444,107 @@ export default function RecruitmentIndex({
                             </div>
 
                             <div className="grid grid-cols-2 gap-3">
-                                <div>
-                                    <Label className="text-xs font-semibold">Requested Job Position</Label>
-                                    <select
+                                <div className="space-y-1">
+                                    <Label className="text-xs font-semibold">Requested Job Position <span className="text-red-500">*</span></Label>
+                                    <SearchableSelect
+                                        options={jobs}
                                         value={data.requested_job}
-                                        onChange={(e) => setData('requested_job', e.target.value)}
-                                        className="w-full text-xs rounded-lg border-border/60 bg-muted/20 py-2 px-2.5 mt-1 font-medium"
-                                    >
-                                        {jobs.map((j) => (
-                                            <option key={j} value={j}>{j}</option>
-                                        ))}
-                                    </select>
+                                        onValueChange={(val) => setData('requested_job', val)}
+                                        placeholder="Select Job..."
+                                        searchPlaceholder="Search job..."
+                                        className="w-full text-xs"
+                                    />
                                 </div>
-                                <div>
-                                    <Label className="text-xs font-semibold">Final Assigned Position</Label>
-                                    <select
+                                <div className="space-y-1">
+                                    <Label className="text-xs font-semibold">Final Assigned Position <span className="text-red-500">*</span></Label>
+                                    <SearchableSelect
+                                        options={jobs}
                                         value={data.assigned_job}
-                                        onChange={(e) => setData('assigned_job', e.target.value)}
-                                        className="w-full text-xs rounded-lg border-border/60 bg-muted/20 py-2 px-2.5 mt-1 font-medium font-semibold text-blue-700"
-                                    >
-                                        {jobs.map((j) => (
-                                            <option key={j} value={j}>{j}</option>
-                                        ))}
-                                    </select>
+                                        onValueChange={(val) => setData('assigned_job', val)}
+                                        placeholder="Select Job..."
+                                        searchPlaceholder="Search job..."
+                                        className="w-full text-xs"
+                                    />
                                 </div>
                             </div>
 
+                            {editingId !== null && (
+                                <div className="grid grid-cols-2 gap-3">
+                                    <div>
+                                        <Label className="text-xs font-semibold">User Name</Label>
+                                        <Input
+                                            placeholder="User Name..."
+                                            value={data.username}
+                                            onChange={(e) => setData('username', e.target.value)}
+                                            className="text-xs h-9 mt-1"
+                                        />
+                                    </div>
+                                    <div>
+                                        <Label className="text-xs font-semibold">Password</Label>
+                                        <Input
+                                            type="text"
+                                            placeholder="Password..."
+                                            value={data.password}
+                                            onChange={(e) => setData('password', e.target.value)}
+                                            className="text-xs h-9 mt-1"
+                                        />
+                                    </div>
+                                </div>
+                            )}
+
+                            {rejectMode && (
+                                <div className="rounded-lg border border-red-300 bg-red-50/70 dark:bg-red-950/20 p-3 space-y-2">
+                                    <Label className="text-xs font-semibold text-red-700 dark:text-red-400">
+                                        Rejection Reason <span className="text-red-500">*</span>
+                                    </Label>
+                                    <textarea
+                                        value={rejectionReason}
+                                        onChange={(e) => setRejectionReason(e.target.value)}
+                                        placeholder="Enter mandatory reason for rejection..."
+                                        rows={2}
+                                        className="w-full text-xs rounded-md border border-red-300 bg-background p-2 focus:outline-none focus:ring-2 focus:ring-red-500"
+                                        required
+                                    />
+                                </div>
+                            )}
+
                             <div className="flex justify-end gap-2 pt-3 border-t border-border/40">
-                                <Button type="button" variant="outline" size="sm" onClick={() => setCreateOpen(false)}>
+                                <Button
+                                    type="button"
+                                    variant="outline"
+                                    size="sm"
+                                    onClick={() => {
+                                        setRejectMode(false);
+                                        setRejectionReason('');
+                                        setEditingId(null);
+                                        setCreateOpen(false);
+                                    }}
+                                >
                                     Cancel
                                 </Button>
+                                {!editingId && (
+                                    <Button
+                                        type="button"
+                                        size="sm"
+                                        disabled={rejecting}
+                                        onClick={() => {
+                                            if (!rejectMode) {
+                                                if (!data.qualification_ref_id) {
+                                                    alert('Please select a Qualified Candidate first to reject.');
+                                                    return;
+                                                }
+                                                setRejectMode(true);
+                                                return;
+                                            }
+                                            handleReject();
+                                        }}
+                                        className="bg-red-600 hover:bg-red-700 text-white"
+                                    >
+                                        {rejecting ? 'Rejecting...' : 'Reject'}
+                                    </Button>
+                                )}
                                 <Button type="submit" size="sm" disabled={processing} className="bg-blue-700 hover:bg-blue-800 text-white">
-                                    {processing ? 'Saving...' : 'Confirm Placement & Print'}
+                                    {processing ? (editingId ? 'Sending...' : 'Saving...') : (editingId ? 'Send' : 'Saved')}
                                 </Button>
                             </div>
                         </form>

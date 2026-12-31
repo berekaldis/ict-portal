@@ -1,33 +1,39 @@
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import LetterModal, { LetterData } from '@/components/hr/letter-modal';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import AppLayout from '@/layouts/app-layout';
 import { Head, Link, router } from '@inertiajs/react';
 import {
-    Briefcase,
-    Building2,
-    CheckCircle2,
-    FileText,
-    GraduationCap,
+    BarChart3,
+    PieChart,
     Plus,
-    Printer,
-    Settings,
-    UserCheck,
     Users,
 } from 'lucide-react';
-import React, { useState } from 'react';
+import React from 'react';
 
 interface Props {
     stats: {
         internships: number;
         qualifications: number;
         recruitments: number;
+        totalActive: number;
+        totalCompleted: number;
         totalBranches: number;
+        internshipsRejected: number;
+        qualificationsRejected: number;
+        totalRejected: number;
     };
-    recentInternships: any[];
-    recentQualifications: any[];
-    recentRecruitments: any[];
+    monthlyLineChart: {
+        month: string;
+        internships: number;
+        qualifications: number;
+        recruitments: number;
+        rejected: number;
+    }[];
+    branchPositionChart: {
+        branch: string;
+        total: number;
+        positions: { job: string; count: number }[];
+    }[];
     branches: string[];
     jobs: string[];
     filters: {
@@ -36,53 +42,146 @@ interface Props {
     };
 }
 
+function DoughnutChart({
+    segments,
+    centerValue,
+    centerLabel,
+}: {
+    segments: { value: number; color: string; label: string }[];
+    centerValue: number;
+    centerLabel: string;
+}) {
+    const total = Math.max(
+        segments.reduce((sum, s) => sum + s.value, 0),
+        1,
+    );
+    const radius = 44;
+    const circumference = 2 * Math.PI * radius;
+    let offset = 0;
+
+    return (
+        <div className="relative w-40 h-40 mx-auto flex items-center justify-center">
+            <svg className="w-full h-full -rotate-90" viewBox="0 0 112 112">
+                <circle
+                    cx="56"
+                    cy="56"
+                    r={radius}
+                    fill="transparent"
+                    stroke="currentColor"
+                    className="text-muted/30"
+                    strokeWidth="13"
+                />
+                {segments.map((seg, i) => {
+                    const pct = seg.value / total;
+                    const dash = pct * circumference;
+                    const gap = circumference - dash;
+                    const currentOffset = offset;
+                    offset += dash;
+                    if (seg.value <= 0) return null;
+                    return (
+                        <circle
+                            key={i}
+                            cx="56"
+                            cy="56"
+                            r={radius}
+                            fill="transparent"
+                            stroke={seg.color}
+                            strokeWidth="13"
+                            strokeDasharray={`${dash} ${gap}`}
+                            strokeDashoffset={-currentOffset}
+                            strokeLinecap="round"
+                        />
+                    );
+                })}
+            </svg>
+            <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
+                <span className="text-2xl font-bold text-foreground leading-none">{centerValue}</span>
+                <span className="text-[11px] text-muted-foreground mt-1">{centerLabel}</span>
+            </div>
+        </div>
+    );
+}
+
+const POSITION_COLORS = [
+    '#6366f1',
+    '#10b981',
+    '#f59e0b',
+    '#3b82f6',
+    '#ec4899',
+    '#14b8a6',
+    '#8b5cf6',
+    '#f97316',
+];
+
 export default function HrDashboard({
     stats,
-    recentInternships,
-    recentQualifications,
-    recentRecruitments,
+    monthlyLineChart,
+    branchPositionChart,
     branches,
     jobs,
     filters,
 }: Props) {
-    const [selectedLetter, setSelectedLetter] = useState<LetterData | null>(null);
-
     const handleFilterChange = (params: Record<string, string>) => {
         router.get(route('hr.dashboard'), { ...filters, ...params }, { preserveState: true });
     };
 
-    const viewLetter = async (url: string) => {
-        try {
-            const res = await fetch(url);
-            const data = await res.json();
-            setSelectedLetter(data);
-        } catch (e) {
-            alert('Failed to load official letter.');
-        }
-    };
+    const maxBranchTotal = Math.max(...branchPositionChart.map((b) => b.total), 1);
+
+    const allUniqueJobs = Array.from(
+        new Set(branchPositionChart.flatMap((b) => b.positions.map((p) => p.job))),
+    );
+    const jobColorMap: Record<string, string> = {};
+    allUniqueJobs.forEach((j, idx) => {
+        jobColorMap[j] = POSITION_COLORS[idx % POSITION_COLORS.length];
+    });
+
+    const barItems = [
+        { label: 'Internship Requests', value: stats.internships, color: '#f59e0b' },
+        { label: 'Qualifications', value: stats.qualifications, color: '#10b981' },
+        { label: 'Recruitments', value: stats.recruitments, color: '#3b82f6' },
+        { label: 'Rejected', value: stats.totalRejected, color: '#ef4444' },
+    ];
+    const maxBarVal = Math.max(...barItems.map((b) => b.value), 1);
+
+    const totalDoughnut = stats.internships + stats.qualifications + stats.recruitments + stats.totalRejected;
 
     return (
         <AppLayout breadcrumbs={[{ title: 'HR Management', href: '/hr' }, { title: 'Dashboard' }]}>
             <Head title="HR Management Dashboard | Kaldis Coffee" />
 
-            <div className="space-y-6 max-w-7xl mx-auto pb-12">
+            <div className="space-y-5 max-w-7xl mx-auto pb-12">
                 {/* Header */}
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-border/40">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                     <div>
                         <h1 className="text-xl font-bold tracking-tight text-foreground flex items-center gap-2">
                             <Users className="h-5 w-5 text-amber-600" /> Kaldis HR Management Dashboard
                         </h1>
                         <p className="text-xs text-muted-foreground">
-                            Oversee internship assignments, probation qualifications, recruitments, and branch dispatches
+                            Oversee internship assignments, probation qualifications, recruitments, and rejections
                         </p>
                     </div>
 
-                    <div className="flex items-center gap-2">
-                        <Button asChild variant="outline" size="sm" className="h-8 text-xs">
-                            <Link href={route('hr.settings.index')}>
-                                <Settings className="h-3.5 w-3.5 mr-1" /> HR Settings & Telegram
-                            </Link>
-                        </Button>
+                    <div className="flex flex-wrap items-center gap-2">
+                        <select
+                            value={filters.branch}
+                            onChange={(e) => handleFilterChange({ branch: e.target.value })}
+                            className="h-8 text-xs rounded-lg border border-border/60 bg-background px-2.5"
+                        >
+                            <option value="all">All Branches</option>
+                            {branches.map((b) => (
+                                <option key={b} value={b}>{b}</option>
+                            ))}
+                        </select>
+                        <select
+                            value={filters.job}
+                            onChange={(e) => handleFilterChange({ job: e.target.value })}
+                            className="h-8 text-xs rounded-lg border border-border/60 bg-background px-2.5"
+                        >
+                            <option value="all">All Positions</option>
+                            {jobs.map((j) => (
+                                <option key={j} value={j}>{j}</option>
+                            ))}
+                        </select>
                         <Button asChild size="sm" className="h-8 text-xs bg-amber-700 hover:bg-amber-800 text-white">
                             <Link href={route('hr.internships.index')}>
                                 <Plus className="h-3.5 w-3.5 mr-1" /> New Request
@@ -91,210 +190,210 @@ export default function HrDashboard({
                     </div>
                 </div>
 
-                {/* KPI Metrics */}
-                <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-                    <Card className="border-border/60 shadow-xs">
-                        <CardContent className="p-4 flex items-center justify-between">
-                            <div>
+                {/* Top KPI Strip */}
+                <Card className="border-border/60 shadow-xs">
+                    <CardContent className="p-0">
+                        <div className="grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 lg:divide-x divide-border/50">
+                            <div className="p-5 space-y-1.5">
                                 <p className="text-xs font-medium text-muted-foreground">Internship Requests</p>
-                                <p className="text-2xl font-bold text-amber-600 mt-0.5">{stats.internships}</p>
-                                <span className="text-[10px] text-muted-foreground">Practical training assignments</span>
+                                <p className="text-3xl font-bold tracking-tight text-foreground">{stats.internships}</p>
+                                <p className="text-[11px] font-medium text-red-500">
+                                    ↓ {stats.internshipsRejected} Rejected
+                                </p>
                             </div>
-                            <div className="w-10 h-10 rounded-full bg-amber-500/10 text-amber-600 flex items-center justify-center">
-                                <GraduationCap className="w-5 h-5" />
-                            </div>
-                        </CardContent>
-                    </Card>
 
-                    <Card className="border-border/60 shadow-xs">
-                        <CardContent className="p-4 flex items-center justify-between">
-                            <div>
+                            <div className="p-5 space-y-1.5">
                                 <p className="text-xs font-medium text-muted-foreground">Qualifications</p>
-                                <p className="text-2xl font-bold text-emerald-600 mt-0.5">{stats.qualifications}</p>
-                                <span className="text-[10px] text-emerald-600/80 font-medium">Completed probation evaluations</span>
+                                <p className="text-3xl font-bold tracking-tight text-foreground">{stats.qualifications}</p>
+                                <p className="text-[11px] font-medium text-red-500">
+                                    ↓ {stats.qualificationsRejected} Rejected
+                                </p>
                             </div>
-                            <div className="w-10 h-10 rounded-full bg-emerald-500/10 text-emerald-600 flex items-center justify-center">
-                                <UserCheck className="w-5 h-5" />
-                            </div>
-                        </CardContent>
-                    </Card>
 
-                    <Card className="border-border/60 shadow-xs">
-                        <CardContent className="p-4 flex items-center justify-between">
-                            <div>
+                            <div className="p-5 space-y-1.5">
                                 <p className="text-xs font-medium text-muted-foreground">Recruitments</p>
-                                <p className="text-2xl font-bold text-blue-600 mt-0.5">{stats.recruitments}</p>
-                                <span className="text-[10px] text-blue-600/80 font-medium">Permanent placements confirmed</span>
+                                <p className="text-3xl font-bold tracking-tight text-foreground">{stats.recruitments}</p>
+                                <p className="text-[11px] font-medium text-emerald-500">
+                                    ↑ Active permanent placements
+                                </p>
                             </div>
-                            <div className="w-10 h-10 rounded-full bg-blue-500/10 text-blue-600 flex items-center justify-center">
-                                <Briefcase className="w-5 h-5" />
+
+                            <div className="p-5 space-y-1.5">
+                                <p className="text-xs font-medium text-muted-foreground">Total Activity</p>
+                                <p className="text-3xl font-bold tracking-tight text-foreground">{stats.totalActive}</p>
+                                <p className="text-[11px] font-medium text-red-500">
+                                    ↓ {stats.totalRejected} Total Rejected
+                                </p>
                             </div>
+                        </div>
+                    </CardContent>
+                </Card>
+
+                {/* Row 1: Bar Chart (Branch with Position) + Doughnut Chart */}
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+                    {/* Bar Chart: Branch with Position */}
+                    <Card className="lg:col-span-8 border-border/60 shadow-xs">
+                        <CardHeader className="pb-2 pt-4 px-5 flex flex-row items-center justify-between">
+                            <CardTitle className="text-sm font-semibold flex items-center gap-2">
+                                <BarChart3 className="w-4 h-4 text-indigo-500" /> Branch with Position (Bar Chart)
+                            </CardTitle>
+                            <span className="text-[11px] text-muted-foreground">Top Branches</span>
+                        </CardHeader>
+                        <CardContent className="px-5 pb-5 space-y-4">
+                            {branchPositionChart.length === 0 ? (
+                                <p className="text-xs text-muted-foreground text-center py-8">No branch/position data</p>
+                            ) : (
+                                <>
+                                    <div className="space-y-3">
+                                        {branchPositionChart.map((row) => (
+                                            <div key={row.branch} className="space-y-1">
+                                                <div className="flex items-center justify-between text-xs">
+                                                    <span className="font-semibold text-foreground">{row.branch}</span>
+                                                    <span className="text-[11px] text-muted-foreground">
+                                                        {row.positions.map((p) => `${p.job} (${p.count})`).join(', ')} •{' '}
+                                                        <strong className="text-foreground">{row.total}</strong>
+                                                    </span>
+                                                </div>
+                                                <div className="h-3.5 w-full rounded-full bg-muted/50 overflow-hidden flex">
+                                                    {row.positions.map((pos) => (
+                                                        <div
+                                                            key={pos.job}
+                                                            title={`${row.branch} — ${pos.job}: ${pos.count}`}
+                                                            style={{
+                                                                width: `${(pos.count / maxBranchTotal) * 100}%`,
+                                                                backgroundColor: jobColorMap[pos.job],
+                                                            }}
+                                                            className="h-full first:rounded-l-full last:rounded-r-full transition-all"
+                                                        />
+                                                    ))}
+                                                </div>
+                                            </div>
+                                        ))}
+                                    </div>
+
+                                    {allUniqueJobs.length > 0 && (
+                                        <div className="flex flex-wrap gap-3 pt-2 border-t border-border/40 text-[11px]">
+                                            {allUniqueJobs.map((job) => (
+                                                <span key={job} className="flex items-center gap-1.5 text-muted-foreground">
+                                                    <span
+                                                        className="w-2.5 h-2.5 rounded-full inline-block"
+                                                        style={{ backgroundColor: jobColorMap[job] }}
+                                                    />
+                                                    {job}
+                                                </span>
+                                            ))}
+                                        </div>
+                                    )}
+                                </>
+                            )}
                         </CardContent>
                     </Card>
 
-                    <Card className="border-border/60 shadow-xs">
-                        <CardContent className="p-4 flex items-center justify-between">
-                            <div>
-                                <p className="text-xs font-medium text-muted-foreground">Active Branches</p>
-                                <p className="text-2xl font-bold text-purple-600 mt-0.5">{stats.totalBranches}</p>
-                                <span className="text-[10px] text-muted-foreground">With HR dispatch routing</span>
-                            </div>
-                            <div className="w-10 h-10 rounded-full bg-purple-500/10 text-purple-600 flex items-center justify-center">
-                                <Building2 className="w-5 h-5" />
+                    {/* Doughnut Chart */}
+                    <Card className="lg:col-span-4 border-border/60 shadow-xs flex flex-col justify-between">
+                        <CardHeader className="pb-2 pt-4 px-5 flex flex-row items-center justify-between">
+                            <CardTitle className="text-sm font-semibold flex items-center gap-2">
+                                <PieChart className="w-4 h-4 text-emerald-500" /> HR Stages (Doughnut Chart)
+                            </CardTitle>
+                            <span className="text-[11px] text-muted-foreground">All Time</span>
+                        </CardHeader>
+                        <CardContent className="px-5 pb-5 space-y-5">
+                            <DoughnutChart
+                                centerValue={totalDoughnut}
+                                centerLabel="Total"
+                                segments={[
+                                    { value: stats.internships, color: '#f59e0b', label: 'Internship Requests' },
+                                    { value: stats.qualifications, color: '#10b981', label: 'Qualifications' },
+                                    { value: stats.recruitments, color: '#3b82f6', label: 'Recruitments' },
+                                    { value: stats.totalRejected, color: '#ef4444', label: 'Rejected' },
+                                ]}
+                            />
+                            <div className="space-y-2 text-xs">
+                                <div className="flex items-center justify-between">
+                                    <span className="flex items-center gap-2 text-muted-foreground">
+                                        <span className="w-2.5 h-2.5 rounded-full bg-amber-500" />
+                                        Internship Requests
+                                    </span>
+                                    <span className="font-semibold text-foreground">{stats.internships}</span>
+                                </div>
+                                <div className="flex items-center justify-between">
+                                    <span className="flex items-center gap-2 text-muted-foreground">
+                                        <span className="w-2.5 h-2.5 rounded-full bg-emerald-500" />
+                                        Qualifications
+                                    </span>
+                                    <span className="font-semibold text-foreground">{stats.qualifications}</span>
+                                </div>
+                                <div className="flex items-center justify-between">
+                                    <span className="flex items-center gap-2 text-muted-foreground">
+                                        <span className="w-2.5 h-2.5 rounded-full bg-blue-500" />
+                                        Recruitments
+                                    </span>
+                                    <span className="font-semibold text-foreground">{stats.recruitments}</span>
+                                </div>
+                                <div className="flex items-center justify-between">
+                                    <span className="flex items-center gap-2 text-muted-foreground">
+                                        <span className="w-2.5 h-2.5 rounded-full bg-red-500" />
+                                        Rejected
+                                    </span>
+                                    <span className="font-semibold text-red-500">{stats.totalRejected}</span>
+                                </div>
                             </div>
                         </CardContent>
                     </Card>
                 </div>
 
-                {/* Filters */}
-                <div className="bg-card rounded-xl p-3 border border-border/50 flex flex-wrap items-center gap-3 shadow-xs">
-                    <div className="flex items-center gap-2 text-xs">
-                        <span className="text-muted-foreground font-medium">Filter Branch:</span>
-                        <select
-                            value={filters.branch}
-                            onChange={(e) => handleFilterChange({ branch: e.target.value })}
-                            className="h-8 text-xs rounded-lg border-border/60 bg-muted/20 px-2.5"
-                        >
-                            <option value="all">All Branches</option>
-                            {branches.map((b) => (
-                                <option key={b} value={b}>{b}</option>
+                {/* Row 2: Vertical Bar Chart (Internship Requests, Qualifications, Recruitments, Rejected) */}
+                <Card className="border-border/60 shadow-xs">
+                    <CardHeader className="pb-2 pt-4 px-5 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                        <CardTitle className="text-sm font-semibold flex items-center gap-2">
+                            <BarChart3 className="w-4 h-4 text-blue-500" /> Internship Requests, Qualifications, Recruitments & Rejected (Bar Chart)
+                        </CardTitle>
+                        <div className="flex flex-wrap items-center gap-4 text-[11px] text-muted-foreground">
+                            {barItems.map((b) => (
+                                <span key={b.label} className="flex items-center gap-1.5">
+                                    <span className="w-2.5 h-2.5 rounded-full inline-block" style={{ backgroundColor: b.color }} />
+                                    {b.label}
+                                </span>
                             ))}
-                        </select>
-                    </div>
+                        </div>
+                    </CardHeader>
+                    <CardContent className="px-5 pb-5 pt-4">
+                        <div className="flex items-end gap-4 h-60 border-b border-l border-border/60 pl-8 pr-4 pt-6 relative">
+                            {/* Y-axis labels */}
+                            <div className="absolute left-0 top-6 bottom-0 flex flex-col justify-between text-[10px] text-muted-foreground pr-2 text-right w-7">
+                                <span>{maxBarVal}</span>
+                                <span>{Math.round(maxBarVal * 0.75)}</span>
+                                <span>{Math.round(maxBarVal * 0.5)}</span>
+                                <span>{Math.round(maxBarVal * 0.25)}</span>
+                                <span>0</span>
+                            </div>
 
-                    <div className="flex items-center gap-2 text-xs">
-                        <span className="text-muted-foreground font-medium">Filter Position:</span>
-                        <select
-                            value={filters.job}
-                            onChange={(e) => handleFilterChange({ job: e.target.value })}
-                            className="h-8 text-xs rounded-lg border-border/60 bg-muted/20 px-2.5"
-                        >
-                            <option value="all">All Positions</option>
-                            {jobs.map((j) => (
-                                <option key={j} value={j}>{j}</option>
+                            {/* 4 Vertical Bars */}
+                            {barItems.map((item) => {
+                                const heightPct = Math.round((item.value / maxBarVal) * 100);
+                                return (
+                                    <div key={item.label} className="flex-1 flex flex-col items-center justify-end h-full group">
+                                        <span className="text-xs font-bold text-foreground mb-1">{item.value}</span>
+                                        <div
+                                            title={`${item.label}: ${item.value}`}
+                                            className="w-full max-w-[90px] rounded-t-md transition-all"
+                                            style={{
+                                                height: `${Math.max(heightPct, item.value > 0 ? 6 : 2)}%`,
+                                                backgroundColor: item.color,
+                                            }}
+                                        />
+                                    </div>
+                                );
+                            })}
+                        </div>
+                        <div className="grid grid-cols-4 gap-4 pl-8 pr-4 pt-2 text-center text-xs font-medium text-muted-foreground">
+                            {barItems.map((item) => (
+                                <span key={item.label}>{item.label}</span>
                             ))}
-                        </select>
-                    </div>
-                </div>
-
-                {/* 3 Overview Tables */}
-                <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-                    {/* Recent Internships */}
-                    <Card className="border-border/60 shadow-xs">
-                        <CardHeader className="py-3 px-4 border-b border-border/40 flex flex-row items-center justify-between">
-                            <CardTitle className="text-xs font-bold flex items-center gap-1.5">
-                                <GraduationCap className="w-4 h-4 text-amber-600" /> Recent Internships
-                            </CardTitle>
-                            <Button asChild variant="ghost" size="sm" className="h-6 text-[11px] px-1.5">
-                                <Link href={route('hr.internships.index')}>View All</Link>
-                            </Button>
-                        </CardHeader>
-                        <CardContent className="p-3 divide-y divide-border/30 text-xs">
-                            {recentInternships.length === 0 ? (
-                                <p className="text-center text-muted-foreground py-4">No recent records</p>
-                            ) : (
-                                recentInternships.map((item) => (
-                                    <div key={item.id} className="py-2.5 flex items-center justify-between hover:bg-muted/10">
-                                        <div className="space-y-0.5">
-                                            <p className="font-semibold text-foreground">{item.name}</p>
-                                            <p className="text-[11px] text-muted-foreground">
-                                                {item.job} • {item.work_branch}
-                                            </p>
-                                        </div>
-                                        <Button
-                                            variant="outline"
-                                            size="sm"
-                                            onClick={() => viewLetter(`/hr/internships/${item.id}/letter`)}
-                                            className="h-6 text-[10px] px-2"
-                                        >
-                                            Letter
-                                        </Button>
-                                    </div>
-                                ))
-                            )}
-                        </CardContent>
-                    </Card>
-
-                    {/* Recent Qualifications */}
-                    <Card className="border-border/60 shadow-xs">
-                        <CardHeader className="py-3 px-4 border-b border-border/40 flex flex-row items-center justify-between">
-                            <CardTitle className="text-xs font-bold flex items-center gap-1.5">
-                                <UserCheck className="w-4 h-4 text-emerald-600" /> Recent Qualifications
-                            </CardTitle>
-                            <Button asChild variant="ghost" size="sm" className="h-6 text-[11px] px-1.5">
-                                <Link href={route('hr.qualifications.index')}>View All</Link>
-                            </Button>
-                        </CardHeader>
-                        <CardContent className="p-3 divide-y divide-border/30 text-xs">
-                            {recentQualifications.length === 0 ? (
-                                <p className="text-center text-muted-foreground py-4">No recent records</p>
-                            ) : (
-                                recentQualifications.map((item) => (
-                                    <div key={item.id} className="py-2.5 flex items-center justify-between hover:bg-muted/10">
-                                        <div className="space-y-0.5">
-                                            <p className="font-semibold text-foreground">{item.name}</p>
-                                            <p className="text-[11px] text-muted-foreground">
-                                                {item.job} • {item.branch}
-                                            </p>
-                                        </div>
-                                        <Button
-                                            variant="outline"
-                                            size="sm"
-                                            onClick={() => viewLetter(`/hr/qualifications/${item.id}/letter`)}
-                                            className="h-6 text-[10px] px-2"
-                                        >
-                                            Letter
-                                        </Button>
-                                    </div>
-                                ))
-                            )}
-                        </CardContent>
-                    </Card>
-
-                    {/* Recent Recruitments */}
-                    <Card className="border-border/60 shadow-xs">
-                        <CardHeader className="py-3 px-4 border-b border-border/40 flex flex-row items-center justify-between">
-                            <CardTitle className="text-xs font-bold flex items-center gap-1.5">
-                                <Briefcase className="w-4 h-4 text-blue-600" /> Recent Recruitments
-                            </CardTitle>
-                            <Button asChild variant="ghost" size="sm" className="h-6 text-[11px] px-1.5">
-                                <Link href={route('hr.recruitments.index')}>View All</Link>
-                            </Button>
-                        </CardHeader>
-                        <CardContent className="p-3 divide-y divide-border/30 text-xs">
-                            {recentRecruitments.length === 0 ? (
-                                <p className="text-center text-muted-foreground py-4">No recent records</p>
-                            ) : (
-                                recentRecruitments.map((item) => (
-                                    <div key={item.id} className="py-2.5 flex items-center justify-between hover:bg-muted/10">
-                                        <div className="space-y-0.5">
-                                            <p className="font-semibold text-foreground">{item.name}</p>
-                                            <p className="text-[11px] text-muted-foreground">
-                                                {item.assigned_job} • {item.branch}
-                                            </p>
-                                        </div>
-                                        <Button
-                                            variant="outline"
-                                            size="sm"
-                                            onClick={() => viewLetter(`/hr/recruitments/${item.id}/letter`)}
-                                            className="h-6 text-[10px] px-2"
-                                        >
-                                            Letter
-                                        </Button>
-                                    </div>
-                                ))
-                            )}
-                        </CardContent>
-                    </Card>
-                </div>
+                        </div>
+                    </CardContent>
+                </Card>
             </div>
-
-            {/* Letter Preview Modal */}
-            <LetterModal
-                open={!!selectedLetter}
-                onClose={() => setSelectedLetter(null)}
-                letter={selectedLetter}
-            />
         </AppLayout>
     );
 }

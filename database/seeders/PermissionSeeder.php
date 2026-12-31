@@ -70,6 +70,9 @@ class PermissionSeeder extends Seeder
         'survey.view',
         'survey.manage',
 
+        // Sign Module
+        'sign.view',
+
         // HR Management Module
         'hr.view',
         'hr.create',
@@ -170,7 +173,7 @@ class PermissionSeeder extends Seeder
                 'view departments', 'create departments', 'update departments', 'delete departments',
                 'view roles', 'create roles', 'update roles', 'delete roles', 'view permissions',
                 'view dashboard', 'price_calculator.view', 'manage telegram config', 'view system logs',
-                'survey.view', 'survey.manage',
+                'survey.view', 'survey.manage', 'sign.view',
                 'hr.view', 'hr.create', 'hr.manage',
                 'password_manager.view', 'password_manager.manage', 'password_manager.reveal',
                 'einvoice.view', 'einvoice.create', 'einvoice.edit', 'einvoice.delete',

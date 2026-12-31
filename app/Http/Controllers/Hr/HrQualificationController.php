@@ -56,8 +56,15 @@ class HrQualificationController extends Controller
         $jobs = HrSetting::where('type', 'job')->pluck('value')->toArray();
         $ranks = HrSetting::where('type', 'rank')->pluck('value')->toArray();
 
-        // Available internships that can be linked
+        // Available internships that can be linked (exclude already recorded in qualifications)
+        $usedInternshipIds = HrQualification::whereNotNull('internship_ref_id')
+            ->pluck('internship_ref_id')
+            ->filter()
+            ->values();
+
         $pendingInternships = HrInternshipRequest::select('request_id', 'name', 'gender', 'work_branch', 'job')
+            ->whereNotIn('request_id', $usedInternshipIds)
+            ->whereNotIn('reference_status', ['Rejected', 'Completed'])
             ->orderByDesc('id')
             ->take(50)
             ->get();
@@ -84,8 +91,8 @@ class HrQualificationController extends Controller
             'branch' => 'required|string|max:100',
             'job' => 'required|string|max:100',
             'probation_start' => 'required|date',
-            'manager_name' => 'nullable|string|max:150',
-            'manager_rank' => 'nullable|string|max:100',
+            'manager_name' => 'required|string|max:150',
+            'manager_rank' => 'required|string|max:100',
             'destination' => 'nullable|string|max:150',
             'internship_ref_id' => 'nullable|string|max:50',
         ]);
@@ -97,10 +104,10 @@ class HrQualificationController extends Controller
             'reference_status' => 'Pending',
         ]));
 
-        // If linked to an internship request, mark that internship completed
+        // If linked to an internship request, mark that internship Approved
         if (!empty($validated['internship_ref_id'])) {
             HrInternshipRequest::where('request_id', $validated['internship_ref_id'])
-                ->update(['reference_status' => 'Completed']);
+                ->update(['reference_status' => 'Approved']);
         }
 
         // Dispatch Telegram alert
@@ -113,6 +120,28 @@ class HrQualificationController extends Controller
         ]);
 
         return back()->with('success', "Qualification record {$requestId} created successfully.");
+    }
+
+    public function reject(Request $request): RedirectResponse
+    {
+        $validated = $request->validate([
+            'internship_ref_id' => 'required|string|max:50',
+            'rejection_reason' => 'required|string|max:500',
+        ]);
+
+        $internship = HrInternshipRequest::where('request_id', $validated['internship_ref_id'])->firstOrFail();
+        $internship->update([
+            'reference_status' => 'Rejected',
+            'rejection_reason' => $validated['rejection_reason'],
+        ]);
+
+        HrService::notifyBranch($internship->work_branch, "❌ Internship Request Rejected ({$internship->request_id})", [
+            'Request ID' => $internship->request_id,
+            'Staff Name' => "{$internship->gender} {$internship->name}",
+            'Reason' => $validated['rejection_reason'],
+        ]);
+
+        return back()->with('success', "Internship request {$internship->request_id} rejected.");
     }
 
     public function updateStatus(Request $request, $id): RedirectResponse

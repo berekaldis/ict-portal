@@ -65,24 +65,21 @@ export default function QualificationIndex({
     const [search, setSearch] = useState(filters.search || '');
     const [createOpen, setCreateOpen] = useState(false);
     const [selectedLetter, setSelectedLetter] = useState<LetterData | null>(null);
+    const [rejectMode, setRejectMode] = useState(false);
+    const [rejectionReason, setRejectionReason] = useState('');
+    const [rejecting, setRejecting] = useState(false);
 
     const { data, setData, post, processing, reset } = useForm({
         name: '',
         gender: 'አቶ',
-        branch: branches[0] || '',
-        job: jobs[0] || 'Barista',
+        branch: '',
+        job: '',
         probation_start: new Date().toISOString().split('T')[0],
         manager_name: '',
-        manager_rank: ranks[0] || 'Branch Manager',
+        manager_rank: '',
         destination: '',
         internship_ref_id: '',
     });
-
-    useEffect(() => {
-        if (!data.branch && branches.length > 0) {
-            setData('branch', branches[0]);
-        }
-    }, [branches]);
 
     const handleSelectInternship = (refId: string) => {
         setData('internship_ref_id', refId);
@@ -101,6 +98,10 @@ export default function QualificationIndex({
 
     const handleCreate = (e: React.FormEvent) => {
         e.preventDefault();
+        if (!data.branch || !data.job) {
+            alert('Please select Branch and Position / Job.');
+            return;
+        }
         post(route('hr.qualifications.store'), {
             onSuccess: () => {
                 setCreateOpen(false);
@@ -109,8 +110,32 @@ export default function QualificationIndex({
         });
     };
 
-    const handleStatusChange = (id: number, status: string) => {
-        router.put(route('hr.qualifications.status', id), { reference_status: status });
+    const handleReject = () => {
+        if (!data.internship_ref_id) {
+            alert('Please select an Internship Request first to reject.');
+            return;
+        }
+        if (!rejectionReason.trim()) {
+            alert('Rejection reason is mandatory.');
+            return;
+        }
+        setRejecting(true);
+        router.post(
+            route('hr.qualifications.reject'),
+            {
+                internship_ref_id: data.internship_ref_id,
+                rejection_reason: rejectionReason.trim(),
+            },
+            {
+                onSuccess: () => {
+                    setRejectMode(false);
+                    setRejectionReason('');
+                    setCreateOpen(false);
+                    reset();
+                },
+                onFinish: () => setRejecting(false),
+            },
+        );
     };
 
     const handleDelete = (id: number) => {
@@ -265,16 +290,6 @@ export default function QualificationIndex({
                                                     >
                                                         <Printer className="w-3 h-3 mr-1" /> Letter
                                                     </Button>
-                                                    <select
-                                                        value={item.reference_status}
-                                                        onChange={(e) => handleStatusChange(item.id, e.target.value)}
-                                                        className="h-7 text-[10px] rounded border border-border/50 bg-background px-1"
-                                                    >
-                                                        <option value="Pending">Pending</option>
-                                                        <option value="Approved">Approve</option>
-                                                        <option value="Completed">Complete</option>
-                                                        <option value="Rejected">Reject</option>
-                                                    </select>
                                                     <Button
                                                         variant="ghost"
                                                         size="icon"
@@ -368,7 +383,7 @@ export default function QualificationIndex({
                                     </select>
                                 </div>
                                 <div className="col-span-2">
-                                    <Label className="text-xs font-semibold">Staff Full Name</Label>
+                                    <Label className="text-xs font-semibold">Staff Full Name <span className="text-red-500">*</span></Label>
                                     <Input
                                         placeholder="Full Name..."
                                         value={data.name}
@@ -381,7 +396,7 @@ export default function QualificationIndex({
 
                             <div className="grid grid-cols-2 gap-3">
                                 <div className="space-y-1">
-                                    <Label className="text-xs font-semibold">Branch</Label>
+                                    <Label className="text-xs font-semibold">Branch <span className="text-red-500">*</span></Label>
                                     <SearchableSelect
                                         options={branches}
                                         value={data.branch}
@@ -391,37 +406,39 @@ export default function QualificationIndex({
                                         className="w-full text-xs"
                                     />
                                 </div>
-                                <div>
-                                    <Label className="text-xs font-semibold">Position / Job</Label>
-                                    <select
+                                <div className="space-y-1">
+                                    <Label className="text-xs font-semibold">Position / Job <span className="text-red-500">*</span></Label>
+                                    <SearchableSelect
+                                        options={jobs}
                                         value={data.job}
-                                        onChange={(e) => setData('job', e.target.value)}
-                                        className="w-full text-xs rounded-lg border-border/60 bg-muted/20 py-2 px-2.5 mt-1 font-medium"
-                                    >
-                                        {jobs.map((j) => (
-                                            <option key={j} value={j}>{j}</option>
-                                        ))}
-                                    </select>
+                                        onValueChange={(val) => setData('job', val)}
+                                        placeholder="Select Job..."
+                                        searchPlaceholder="Search job..."
+                                        className="w-full text-xs"
+                                    />
                                 </div>
                             </div>
 
                             <div className="grid grid-cols-2 gap-3">
                                 <div>
-                                    <Label className="text-xs font-semibold">Evaluating Manager</Label>
+                                    <Label className="text-xs font-semibold">Evaluating Manager <span className="text-red-500">*</span></Label>
                                     <Input
                                         placeholder="Manager Name..."
                                         value={data.manager_name}
                                         onChange={(e) => setData('manager_name', e.target.value)}
                                         className="text-xs h-9 mt-1"
+                                        required
                                     />
                                 </div>
                                 <div>
-                                    <Label className="text-xs font-semibold">Manager Rank</Label>
+                                    <Label className="text-xs font-semibold">Manager Rank <span className="text-red-500">*</span></Label>
                                     <select
                                         value={data.manager_rank}
                                         onChange={(e) => setData('manager_rank', e.target.value)}
                                         className="w-full text-xs rounded-lg border-border/60 bg-muted/20 py-2 px-2.5 mt-1 font-medium"
+                                        required
                                     >
+                                        <option value="">Select Rank...</option>
                                         {ranks.map((r) => (
                                             <option key={r} value={r}>{r}</option>
                                         ))}
@@ -431,7 +448,7 @@ export default function QualificationIndex({
 
                             <div className="grid grid-cols-2 gap-3">
                                 <div>
-                                    <Label className="text-xs font-semibold">Probation Start Date</Label>
+                                    <Label className="text-xs font-semibold">Probation Start Date <span className="text-red-500">*</span></Label>
                                     <Input
                                         type="date"
                                         value={data.probation_start}
@@ -451,12 +468,56 @@ export default function QualificationIndex({
                                 </div>
                             </div>
 
+                            {rejectMode && (
+                                <div className="rounded-lg border border-red-300 bg-red-50/70 dark:bg-red-950/20 p-3 space-y-2">
+                                    <Label className="text-xs font-semibold text-red-700 dark:text-red-400">
+                                        Rejection Reason <span className="text-red-500">*</span>
+                                    </Label>
+                                    <textarea
+                                        value={rejectionReason}
+                                        onChange={(e) => setRejectionReason(e.target.value)}
+                                        placeholder="Enter mandatory reason for rejection..."
+                                        rows={2}
+                                        className="w-full text-xs rounded-md border border-red-300 bg-background p-2 focus:outline-none focus:ring-2 focus:ring-red-500"
+                                        required
+                                    />
+                                </div>
+                            )}
+
                             <div className="flex justify-end gap-2 pt-3 border-t border-border/40">
-                                <Button type="button" variant="outline" size="sm" onClick={() => setCreateOpen(false)}>
+                                <Button
+                                    type="button"
+                                    variant="outline"
+                                    size="sm"
+                                    onClick={() => {
+                                        setRejectMode(false);
+                                        setRejectionReason('');
+                                        setCreateOpen(false);
+                                    }}
+                                >
                                     Cancel
                                 </Button>
+                                <Button
+                                    type="button"
+                                    size="sm"
+                                    disabled={rejecting}
+                                    onClick={() => {
+                                        if (!rejectMode) {
+                                            if (!data.internship_ref_id) {
+                                                alert('Please select an Internship Request first to reject.');
+                                                return;
+                                            }
+                                            setRejectMode(true);
+                                            return;
+                                        }
+                                        handleReject();
+                                    }}
+                                    className="bg-red-600 hover:bg-red-700 text-white"
+                                >
+                                    {rejecting ? 'Rejecting...' : 'Reject'}
+                                </Button>
                                 <Button type="submit" size="sm" disabled={processing} className="bg-emerald-700 hover:bg-emerald-800 text-white">
-                                    {processing ? 'Saving...' : 'Record & Generate Letter'}
+                                    {processing ? 'Saving...' : 'Saved'}
                                 </Button>
                             </div>
                         </form>

@@ -61,33 +61,24 @@ export default function InternshipIndex({ internships, branches, jobs, filters }
     const { data, setData, post, processing, reset, errors } = useForm({
         name: '',
         gender: 'አቶ',
-        to_branch: branches[0] || '',
-        work_branch: branches[0] || '',
-        job: jobs[0] || 'Barista',
+        to_branch: '',
+        work_branch: '',
+        job: '',
         start_date: new Date().toISOString().split('T')[0],
     });
 
-    useEffect(() => {
-        if (!data.to_branch && branches.length > 0) {
-            setData('to_branch', branches[0]);
-        }
-        if (!data.work_branch && branches.length > 0) {
-            setData('work_branch', branches[0]);
-        }
-    }, [branches]);
-
     const handleCreate = (e: React.FormEvent) => {
         e.preventDefault();
+        if (!data.to_branch || !data.work_branch || !data.job) {
+            alert('Please select To Branch, Work Branch, and Job / Position.');
+            return;
+        }
         post(route('hr.internships.store'), {
             onSuccess: () => {
                 setCreateOpen(false);
                 reset();
             },
         });
-    };
-
-    const handleStatusChange = (id: number, status: string) => {
-        router.put(route('hr.internships.status', id), { reference_status: status });
     };
 
     const handleDelete = (id: number) => {
@@ -238,16 +229,6 @@ export default function InternshipIndex({ internships, branches, jobs, filters }
                                                     >
                                                         <Printer className="w-3 h-3 mr-1" /> Letter
                                                     </Button>
-                                                    <select
-                                                        value={item.reference_status}
-                                                        onChange={(e) => handleStatusChange(item.id, e.target.value)}
-                                                        className="h-7 text-[10px] rounded border border-border/50 bg-background px-1"
-                                                    >
-                                                        <option value="Pending">Pending</option>
-                                                        <option value="Approved">Approve</option>
-                                                        <option value="Completed">Complete</option>
-                                                        <option value="Rejected">Reject</option>
-                                                    </select>
                                                     <Button
                                                         variant="ghost"
                                                         size="icon"
@@ -335,7 +316,7 @@ export default function InternshipIndex({ internships, branches, jobs, filters }
                                     </select>
                                 </div>
                                 <div className="col-span-2">
-                                    <Label className="text-xs font-semibold">Full Name</Label>
+                                    <Label className="text-xs font-semibold">Full Name <span className="text-red-500">*</span></Label>
                                     <Input
                                         placeholder="Candidate Full Name..."
                                         value={data.name}
@@ -348,15 +329,16 @@ export default function InternshipIndex({ internships, branches, jobs, filters }
 
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                                 <div className="space-y-1">
-                                    <Label className="text-xs font-semibold">To Branch (Dispatch)</Label>
+                                    <Label className="text-xs font-semibold">To Branch (Dispatch) <span className="text-red-500">*</span></Label>
                                     <SearchableSelect
                                         options={branches}
                                         value={data.to_branch}
                                         onValueChange={(val) => {
-                                            setData('to_branch', val);
-                                            if (!data.work_branch || data.work_branch === branches[0]) {
-                                                setData('work_branch', val);
-                                            }
+                                            setData((prev) => ({
+                                                ...prev,
+                                                to_branch: val,
+                                                work_branch: prev.work_branch || val,
+                                            }));
                                         }}
                                         placeholder="Select To Branch..."
                                         searchPlaceholder="Search branch..."
@@ -366,7 +348,7 @@ export default function InternshipIndex({ internships, branches, jobs, filters }
                                 </div>
 
                                 <div className="space-y-1">
-                                    <Label className="text-xs font-semibold">Work Branch (Placement)</Label>
+                                    <Label className="text-xs font-semibold">Work Branch (Placement) <span className="text-red-500">*</span></Label>
                                     <SearchableSelect
                                         options={branches}
                                         value={data.work_branch}
@@ -380,20 +362,20 @@ export default function InternshipIndex({ internships, branches, jobs, filters }
                             </div>
 
                             <div className="grid grid-cols-2 gap-3">
-                                <div>
-                                    <Label className="text-xs font-semibold">Job / Position</Label>
-                                    <select
+                                <div className="space-y-1">
+                                    <Label className="text-xs font-semibold">Job / Position <span className="text-red-500">*</span></Label>
+                                    <SearchableSelect
+                                        options={jobs}
                                         value={data.job}
-                                        onChange={(e) => setData('job', e.target.value)}
-                                        className="w-full text-xs rounded-lg border-border/60 bg-muted/20 py-2 px-2.5 mt-1 font-medium"
-                                    >
-                                        {jobs.map((j) => (
-                                            <option key={j} value={j}>{j}</option>
-                                        ))}
-                                    </select>
+                                        onValueChange={(val) => setData('job', val)}
+                                        placeholder="Select Job..."
+                                        searchPlaceholder="Search job..."
+                                        className="w-full text-xs"
+                                    />
+                                    {errors.job && <p className="text-[10px] text-destructive">{errors.job}</p>}
                                 </div>
                                 <div>
-                                    <Label className="text-xs font-semibold">Start Date</Label>
+                                    <Label className="text-xs font-semibold">Start Date <span className="text-red-500">*</span></Label>
                                     <Input
                                         type="date"
                                         value={data.start_date}

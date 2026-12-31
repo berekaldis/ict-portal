@@ -262,7 +262,7 @@ const sections: NavSection[] = [
     {
         label: 'HR Management',
         icon: Users,
-        permission: 'hr.view|hr.create|hr.manage',
+        permission: 'hr.view|hr.create',
         items: [
             {
                 title: 'HR Dashboard',
@@ -287,12 +287,6 @@ const sections: NavSection[] = [
                 href: '/hr/recruitments',
                 icon: Briefcase,
                 permission: 'hr.view',
-            },
-            {
-                title: 'HR Settings',
-                href: '/hr/settings',
-                icon: Settings2,
-                permission: 'hr.manage',
             },
         ],
     },
@@ -352,11 +346,13 @@ const sections: NavSection[] = [
     {
         label: 'Sign',
         icon: PenTool,
+        permission: 'sign.view',
         items: [
             {
                 title: 'Signature Extractor',
                 href: '/sign',
                 icon: PenTool,
+                permission: 'sign.view',
             },
         ],
     },
